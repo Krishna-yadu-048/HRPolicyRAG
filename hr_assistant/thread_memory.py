@@ -43,6 +43,17 @@ def invoke_agent(agent, question: str, thread_id: str):
     return response["messages"][-1]
 
 
+def has_history(agent, thread_id: str) -> bool:
+    """True once the thread holds any message. If memory can't be read,
+    assume it does: that only costs a cache miss."""
+    try:
+        state = agent.get_state(thread_config(thread_id))
+        return bool((getattr(state, "values", None) or {}).get("messages"))
+    except Exception:
+        logger.debug("Could not read thread memory", exc_info=True)
+        return True
+
+
 def record_turn(agent, thread_id: str, question: str, answer: str) -> None:
     """Append a (user question, assistant answer) pair to the thread's
     memory without running the agent — used on a semantic-cache hit, so a

@@ -21,7 +21,7 @@ from hr_assistant.guardrails import check_input, check_output
 from hr_assistant.llm import get_llm
 from hr_assistant.semantic_cache import SemanticCache
 from hr_assistant.tools import create_guarded_search_tool, create_search_tool
-from hr_assistant.vector_store import collection_exists, load_vector_store
+from hr_assistant.vector_store import collection_exists, corpus_version, load_vector_store
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ def _build_guarded_assistant(collection_name: str, ingest_fn, checkpointer=None)
     agent = create_reliability_agent(
         get_llm(), [create_guarded_search_tool(vector_store)], checkpointer=_resolve_checkpointer(checkpointer)
     )
-    return agent, SemanticCache()
+    return agent, SemanticCache(corpus_version=lambda: corpus_version(collection_name))
 
 
 def build_hr_assistant(checkpointer=None):
@@ -116,6 +116,9 @@ def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
     history) -> semantic cache -> agent -> output safety guardrail -> cache
     store. Each layer logs a pass/block line.
 
+    The cache is shared by every user, so only the first question of a
+    conversation may use it: later ones can depend on what was said before.
+
     Same thread_id across calls means the agent remembers prior turns via
     the checkpointer — pass a different thread_id to start a fresh
     conversation (one per Streamlit session). A cache hit and an output
@@ -129,7 +132,8 @@ def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
         # blocked prompt out of the model's context entirely.
         return INPUT_BLOCKED_MESSAGE
 
-    cached_answer = cache.lookup(question)
+    stands_alone = not thread_memory.has_history(agent, thread_id)
+    cached_answer = cache.lookup(question) if stands_alone else None
     if cached_answer is not None:
         thread_memory.record_turn(agent, thread_id, question, cached_answer)
         return cached_answer
@@ -143,7 +147,8 @@ def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
         thread_memory.overwrite_answer(agent, thread_id, message, OUTPUT_BLOCKED_MESSAGE)
         return OUTPUT_BLOCKED_MESSAGE
 
-    cache.store(question, answer)
+    if stands_alone:
+        cache.store(question, answer)
     return answer
 
 

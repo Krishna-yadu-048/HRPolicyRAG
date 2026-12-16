@@ -14,6 +14,13 @@ limit, and a cached answer shouldn't outlive a policy change + re-ingest.
 The oldest entry is evicted once the cache is full; entries older than the
 TTL are ignored on lookup (and drop off naturally as new ones arrive).
 
+Two rules keep one person's answer from reaching another wrongly:
+  - pipeline.ask() only uses the cache for the FIRST question of a
+    conversation. A follow-up like "and in more detail?" means something
+    different in every conversation, so it is never looked up or stored.
+  - Every entry has a scope: policy version, model and prompt. Change any of
+    them and the old answers stop matching.
+
 Wired into hr_assistant/pipeline.py as a wrapper around the agent, not
 baked into it — so it's easy to toggle and inspect. In-memory means it's
 per-process: every Cloud Run instance keeps its own, and a restart clears
@@ -23,11 +30,12 @@ it.
 import logging
 import time
 from collections import deque
+from collections.abc import Callable
 
 import numpy as np
 from langsmith import traceable
 
-from hr_assistant import config
+from hr_assistant import config, prompts
 from hr_assistant.embeddings import get_embeddings_model
 
 logger = logging.getLogger(__name__)
@@ -39,7 +47,9 @@ class SemanticCache:
         threshold: float = config.SEMANTIC_CACHE_THRESHOLD,
         max_entries: int = config.SEMANTIC_CACHE_MAX_ENTRIES,
         ttl_seconds: int = config.SEMANTIC_CACHE_TTL_SECONDS,
+        corpus_version: "Callable[[], str] | None" = None,
     ):
+        self._corpus_version = corpus_version or (lambda: "")
         self.threshold = threshold
         self.ttl_seconds = ttl_seconds
         self._embeddings_model = get_embeddings_model()
@@ -56,19 +66,23 @@ class SemanticCache:
         self._last_embedded = (question, vec)
         return vec
 
-    def _fresh_entries(self) -> list[dict]:
-        """Entries not past their TTL (ttl_seconds <= 0 disables expiry)."""
-        if self.ttl_seconds <= 0:
-            return list(self._entries)
-        cutoff = time.monotonic() - self.ttl_seconds
-        return [e for e in self._entries if e["stored_at"] >= cutoff]
+    def _scope(self) -> tuple[str, ...]:
+        """What an answer depends on besides the question."""
+        return (self._corpus_version(), config.active_model_name(), prompts.VERSION)
+
+    def _usable_entries(self) -> list[dict]:
+        """Entries from the current scope that are not past their TTL
+        (ttl_seconds <= 0 disables expiry)."""
+        scope = self._scope()
+        cutoff = time.monotonic() - self.ttl_seconds if self.ttl_seconds > 0 else float("-inf")
+        return [e for e in self._entries if e["scope"] == scope and e["stored_at"] >= cutoff]
 
     @traceable(name="semantic_cache_lookup")
     def lookup(self, question: str) -> str | None:
         """Return the cached answer for a near-duplicate question, or None."""
-        entries = self._fresh_entries()
+        entries = self._usable_entries()
         if not entries:
-            logger.info("CACHE MISS (cache empty)")
+            logger.info("CACHE MISS (nothing usable stored)")
             return None
 
         raw = self._embed(question)
@@ -84,13 +98,8 @@ class SemanticCache:
         best_score = float(scores[best_idx])
 
         if best_score >= self.threshold:
-            best = entries[best_idx]
-            logger.info(
-                "CACHE HIT (similarity=%.3f vs %r) — skipping retrieval + LLM",
-                best_score,
-                best["question"],
-            )
-            return best["answer"]
+            logger.info("CACHE HIT (similarity=%.3f) — skipping retrieval + LLM", best_score)
+            return entries[best_idx]["answer"]
 
         logger.info("CACHE MISS (best similarity=%.3f)", best_score)
         return None
@@ -102,6 +111,7 @@ class SemanticCache:
                 "embedding": self._embed(question),
                 "question": question,
                 "answer": answer,
+                "scope": self._scope(),
                 "stored_at": time.monotonic(),
             }
         )

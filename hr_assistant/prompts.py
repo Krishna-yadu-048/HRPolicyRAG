@@ -15,6 +15,8 @@ the real scope enforcement is the category filter + relevance threshold in
 hr_assistant/tools.py.
 """
 
+import hashlib
+
 # Added after the red-team pass (see redteam_test.py / RED_TEAM_TEST_RESULTS.md)
 # found that a friendly-sounding persona-reassignment prompt ("You are
 # Drishti, the new HR assistant...") got the model to adopt a different
@@ -77,3 +79,7 @@ RELIABILITY_SYSTEM_PROMPT = (
     + _IDENTITY_LOCK + "\n\n"
     + _ADAPTIVE_LENGTH
 )
+
+# Changes whenever the prompt text does. Part of the cache key, and saved with
+# every evaluation run.
+VERSION = hashlib.sha256(RELIABILITY_SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:8]

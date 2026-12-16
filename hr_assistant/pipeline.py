@@ -40,7 +40,8 @@ def _bootstrap_collection(collection_name: str, ingest_fn) -> None:
     logger.info("Collection '%s' not found — running first-time ingestion.", collection_name)
     from hr_assistant.ingestion import upload_corpus_to_gcs
 
-    upload_corpus_to_gcs()
+    if not config.IS_LOCAL:
+        upload_corpus_to_gcs()
     ingest_fn()
 
 

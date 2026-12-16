@@ -1,4 +1,7 @@
-"""08 · vector_store — store chunk embeddings in Qdrant Cloud and search them.
+"""08 · vector_store — store chunk embeddings in Qdrant and search them.
+
+Cloud mode uses Qdrant Cloud; local mode uses Qdrant's on-disk version, which
+only one program can open at a time (stop the app before you re-ingest).
 
 Covers retrieval, metadata filtering, and hybrid (dense + sparse) search.
 
@@ -11,13 +14,22 @@ Two entry points:
                             embedding. pipeline / evaluation use this.
 """
 
-
+import os
 import uuid
 from functools import lru_cache
 
 from langchain_qdrant import FastEmbedSparse, QdrantVectorStore, RetrievalMode
 from qdrant_client import QdrantClient
-from qdrant_client.models import FieldCondition, Filter, MatchAny, PayloadSchemaType
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchAny,
+    Modifier,
+    PayloadSchemaType,
+    SparseVectorParams,
+    VectorParams,
+)
 
 # langchain doc 
 # page contetn and metadata are stored in the payload, 
@@ -30,12 +42,22 @@ from hr_assistant.embeddings import get_embeddings_model
 _ID_NAMESPACE = uuid.UUID("5b9c1a1e-8b1a-4f7d-9d5e-2b6a7c9d1e3f")  # fixed, arbitrary
 _SPARSE_MODEL = "Qdrant/bm25" #keyword search
 
+
 @lru_cache(maxsize=1)
 def _qdrant_client() -> QdrantClient:
-    """One client for the process — collection_exists() is called a few
-    times per startup and QdrantClient holds a connection pool."""
-    return QdrantClient(url=config.QDRANT_URL,
-            api_key=config.QDRANT_API_KEY)
+    """One client for the process. Local mode needs that: the on-disk store
+    is locked by whichever client opened it."""
+    if config.IS_LOCAL:
+        return QdrantClient(
+            path=os.path.join(config.LOCAL_DIR, "qdrant"),
+            force_disable_check_same_thread=True,  # Streamlit answers on several threads
+        )
+    return QdrantClient(url=config.QDRANT_URL, api_key=config.QDRANT_API_KEY)
+
+
+@lru_cache(maxsize=1)
+def _sparse_model() -> FastEmbedSparse:
+    return FastEmbedSparse(model_name=_SPARSE_MODEL)
 
 
 def collection_exists(collection_name: str) -> bool:
@@ -63,20 +85,21 @@ def load_vector_store(
             f"Run `python ingest.py` once to ingest the corpus."
         )
 
+    return _open_store(collection_name, hybrid)
+
+
+def _open_store(collection_name: str, hybrid: bool) -> QdrantVectorStore:
+    """A LangChain store on the shared client."""
     kwargs = dict(
+        client=_qdrant_client(),
         collection_name=collection_name,
         embedding=get_embeddings_model(),
-        url=config.QDRANT_URL,
-        api_key=config.QDRANT_API_KEY,
     )
     if hybrid:
-        kwargs["sparse_embedding"] = FastEmbedSparse(model_name=_SPARSE_MODEL)
-        kwargs["retrieval_mode"] = RetrievalMode.HYBRID
-    else:
-        kwargs["retrieval_mode"] = RetrievalMode.DENSE
-
-    return QdrantVectorStore.from_existing_collection(**kwargs)
-
+        return QdrantVectorStore(
+            **kwargs, sparse_embedding=_sparse_model(), retrieval_mode=RetrievalMode.HYBRID
+        )
+    return QdrantVectorStore(**kwargs, retrieval_mode=RetrievalMode.DENSE)
 
 
 def _stable_chunk_id(chunk) -> str:
@@ -90,9 +113,24 @@ def _stable_chunk_id(chunk) -> str:
 
 
 
-def build_vector_store(chunks, hybrid: bool = True, 
+def _ensure_collection(collection_name: str, hybrid: bool) -> None:
+    """Create the collection if it isn't there yet."""
+    client = _qdrant_client()
+    if client.collection_exists(collection_name):
+        return
+    size = len(get_embeddings_model().embed_query("size"))
+    client.create_collection(
+        collection_name,
+        vectors_config=VectorParams(size=size, distance=Distance.COSINE),
+        sparse_vectors_config=(
+            {QdrantVectorStore.SPARSE_VECTOR_NAME: SparseVectorParams(modifier=Modifier.IDF)} if hybrid else None
+        ),
+    )
+
+
+def build_vector_store(chunks, hybrid: bool = True,
         collection_name: str = config.QDRANT_COLLECTION_NAME) -> QdrantVectorStore:
-    """Embed every chunk and upsert into a Qdrant Cloud collection.
+    """Embed every chunk and upsert into a Qdrant collection.
 
     hybrid=True (the default, matching load_vector_store) also computes
     sparse (keyword/BM25) vectors — a DENSE-only collection built here
@@ -100,35 +138,19 @@ def build_vector_store(chunks, hybrid: bool = True,
     clean HR collection; ingestion also builds the mixed
     config.QDRANT_NOISY_COLLECTION_NAME.
     """
-    embeddings_model = get_embeddings_model()
+    _ensure_collection(collection_name, hybrid)
+    store = _open_store(collection_name, hybrid)
+    store.add_documents(chunks, ids=[_stable_chunk_id(c) for c in chunks])
 
-    kwargs = dict(
-        documents=chunks,
-        embedding=embeddings_model,
-        ids=[_stable_chunk_id(c) for c in chunks],
-        url=config.QDRANT_URL,
-        api_key=config.QDRANT_API_KEY,
-        collection_name=collection_name,
-    )
-
-    if hybrid:
-        kwargs["sparse_embedding"] = FastEmbedSparse(model_name=_SPARSE_MODEL)
-        kwargs["retrieval_mode"] = RetrievalMode.HYBRID
-    else:
-        kwargs["retrieval_mode"] = RetrievalMode.DENSE
-
-    store = QdrantVectorStore.from_documents(**kwargs)
-
-    # Qdrant's query_points API (used under hybrid/dense search alike)
-    # requires a payload index to filter on a field — without this,
-    # get_retriever's filter_categories fails with "Index required but not
-    # found". Idempotent, safe to call every time.
-    store.client.create_payload_index(
-        collection_name=collection_name,
-        field_name="metadata.policy_category",
-        field_schema=PayloadSchemaType.KEYWORD,
-    )
-
+    # Qdrant Cloud requires a payload index to filter on a field — without
+    # this, get_retriever's filter_categories fails with "Index required but
+    # not found". Idempotent. The on-disk version has no payload indexes.
+    if not config.IS_LOCAL:
+        store.client.create_payload_index(
+            collection_name=collection_name,
+            field_name="metadata.policy_category",
+            field_schema=PayloadSchemaType.KEYWORD,
+        )
     return store
 
 
@@ -153,5 +175,3 @@ def get_retriever(
         )
 
     return vector_store.as_retriever(search_kwargs=search_kwargs)
-
-

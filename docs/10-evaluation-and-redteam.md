@@ -76,13 +76,11 @@ A test that only ran on a laptop tells you the logic is sound. Re-running
 with the same settings the live services use confirms nothing drifted
 between "what we tested" and "what's running".
 
-> **The eval still has real weaknesses** — it runs the guarded search tool
-> + reliability prompt (matching the deployed app) and rebuilds the
-> groundedness context the same way the tool does (retrieve 12 → re-rank to
-> 5, category-filtered), but it deliberately skips Model Armor in/out, the
-> sample is small (9 hand-written cases active in
-> `hr_assistant/evaluation_dataset.py`, 9 more commented out ready to
-> enable) with no variance reporting, and the reference answers must be
-> kept in sync with `data/*.txt`.
+> **Limits of this check.** It covers 18 single-policy questions and no
+> personal data, tools or actions. Those are measured by the agent evaluation
+> in [doc 19](19-agent-evaluation.md). The reference answers must be kept in
+> sync with `data/*.txt`; running `evaluate.py` then updates the LangSmith
+> dataset to match. It runs the same `ask()` as the app, guardrails included,
+> and judges groundedness on the text the agent really retrieved.
 
 Next: **[doc 11 — GCP Role, APIs & IAM](11-gcp-apis-and-iam.md)**.

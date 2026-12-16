@@ -10,13 +10,14 @@ from datetime import date
 
 from langchain.tools import ToolRuntime, tool
 
-from hr_assistant import clock, hr_db, leave_rules
+from hr_assistant import clock, hr_db, leave_requests, leave_rules
 from hr_assistant.identity import UserContext
 
 NOT_SIGNED_IN = "NOT_SIGNED_IN: this login has no employee record, so only general policy questions can be answered."
 
 
-def _employee(runtime: ToolRuntime[UserContext]) -> hr_db.Employee | None:
+def current_employee(runtime) -> hr_db.Employee | None:
+    """The signed-in user's record, from the runtime context."""
     user = runtime.context
     return hr_db.get_employee(user.employee_id) if user and user.signed_in else None
 
@@ -29,7 +30,7 @@ def _json(value) -> str:
 def get_my_profile(runtime: ToolRuntime[UserContext]) -> str:
     """Get the signed-in user's own employment record: job title, grade, manager,
     joining date, and whether they are on probation or serving notice."""
-    me = _employee(runtime)
+    me = current_employee(runtime)
     if me is None:
         return NOT_SIGNED_IN
     manager = hr_db.get_employee(me.manager_id) if me.manager_id else None
@@ -48,7 +49,7 @@ def get_my_profile(runtime: ToolRuntime[UserContext]) -> str:
 def get_leave_balance(runtime: ToolRuntime[UserContext]) -> str:
     """Get the signed-in user's own leave balances today: annual, sick and casual.
     "available" is what they can still take."""
-    me = _employee(runtime)
+    me = current_employee(runtime)
     if me is None:
         return NOT_SIGNED_IN
     today = clock.today()
@@ -61,7 +62,7 @@ def get_leave_balance(runtime: ToolRuntime[UserContext]) -> str:
 @tool
 def get_my_requests(runtime: ToolRuntime[UserContext]) -> str:
     """List the signed-in user's own leave requests with their ID, dates and status."""
-    me = _employee(runtime)
+    me = current_employee(runtime)
     if me is None:
         return NOT_SIGNED_IN
     fields = ("id", "leave_type", "start_date", "end_date", "working_days", "reason", "status", "approvers")
@@ -79,13 +80,13 @@ def check_leave_eligibility(leave_type: str, start_date: str, end_date: str, run
         start_date: first day of leave, YYYY-MM-DD
         end_date: last day of leave, YYYY-MM-DD (same as start_date for one day)
     """
-    me = _employee(runtime)
+    me = current_employee(runtime)
     if me is None:
         return NOT_SIGNED_IN
     start, end = parse_day(start_date), parse_day(end_date)
     if start is None or end is None:
         return BAD_DATE
-    return _json(check_for(me, leave_type, start, end).as_dict())
+    return _json(leave_requests.check(me, leave_type, start, end).as_dict())
 
 
 @tool
@@ -97,7 +98,7 @@ def calculate_exit_details(runtime: ToolRuntime[UserContext], resignation_date: 
     Args:
         resignation_date: the day they would resign, YYYY-MM-DD. Leave out for today.
     """
-    me = _employee(runtime)
+    me = current_employee(runtime)
     if me is None:
         return NOT_SIGNED_IN
     resign_on = parse_day(resignation_date) if resignation_date else clock.today()
@@ -114,14 +115,6 @@ def parse_day(text: str) -> date | None:
         return date.fromisoformat(text.strip())
     except ValueError:
         return None
-
-
-def check_for(employee: hr_db.Employee, leave_type: str, start: date, end: date) -> leave_rules.Eligibility:
-    """leave_rules.check_leave with the employee's current records."""
-    return leave_rules.check_leave(
-        employee, hr_db.get_usage(employee.id), hr_db.get_requests(employee.id), hr_db.get_holidays(),
-        clock.today(), leave_type.strip().lower(), start, end,
-    )
 
 
 READ_TOOLS = [get_my_profile, get_leave_balance, get_my_requests, check_leave_eligibility, calculate_exit_details]

@@ -24,7 +24,8 @@ from openevals.prompts import CORRECTNESS_PROMPT, RAG_GROUNDEDNESS_PROMPT
 
 from hr_assistant import config, thread_memory
 from hr_assistant.evaluation_dataset import DATASET_NAME, TEST_CASES
-from hr_assistant.pipeline import ask, build_reliability_assistant
+from hr_assistant.identity import GUEST
+from hr_assistant.pipeline import ask, build_reliability_assistant, thread_key
 from hr_assistant.tracing import check_langsmith_tracing
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,7 @@ def run_evaluation():
         independent."""
         thread_id = f"eval-{uuid.uuid4()}"
         answer = ask(agent, cache, inputs["question"], thread_id=thread_id)
-        return {"answer": answer, "context": _retrieved_text(agent, thread_id)}
+        return {"answer": answer, "context": _retrieved_text(agent, thread_key(GUEST, thread_id))}
 
     judge = judge_llm()  # one client, shared by both evaluators
     correctness_evaluator = create_llm_as_judge(

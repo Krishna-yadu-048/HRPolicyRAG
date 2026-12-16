@@ -13,6 +13,7 @@ from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolErrorMiddleware, dynamic_prompt
 
 from hr_assistant import clock, config, prompts
+from hr_assistant.action_tools import confirmation
 from hr_assistant.identity import UserContext
 
 logger = logging.getLogger(__name__)
@@ -74,5 +75,6 @@ def create_reliability_agent(llm, tools, checkpointer=None):
             # Stops a confused model from looping on your bill.
             ModelCallLimitMiddleware(run_limit=config.MAX_MODEL_CALLS),
             ToolErrorMiddleware(_explain_tool_error),
+            confirmation(),  # pauses before any tool that changes something
         ],
     )

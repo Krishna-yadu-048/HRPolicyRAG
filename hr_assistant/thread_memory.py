@@ -6,6 +6,9 @@ around a normal turn:
 
   invoke_agent            — run one turn for a user, return the final state
   tools_used              — which tools that turn called
+  pending_actions         — what the thread is waiting for the user to confirm
+  resume_agent            — continue it with a yes or no
+  decline_pending         — close it as "no" when the user moves on
   record_turn             — write a (Q, A) pair WITHOUT running the agent
                             (used on a semantic-cache hit)
   overwrite_answer        — replace an answer already in memory, by id
@@ -18,11 +21,14 @@ Kept out of pipeline.py so that file reads as just the flow.
 
 import logging
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.types import Command
 
 from hr_assistant import config
 
 logger = logging.getLogger(__name__)
+
+DECLINED = "The user did not confirm. Nothing was changed."
 
 
 def thread_config(thread_id: str) -> dict:
@@ -44,6 +50,32 @@ def invoke_agent(agent, question: str, thread_id: str, user=None) -> dict:
         **({"context": user} if user is not None else {}),
     )
     return response
+
+
+def _interrupts(agent, thread_id: str) -> list:
+    state = agent.get_state(thread_config(thread_id))
+    return [i for task in getattr(state, "tasks", ()) for i in task.interrupts]
+
+
+def pending_actions(agent, thread_id: str) -> list[str]:
+    """Descriptions of the actions waiting for the user's yes or no."""
+    return [action["description"] for i in _interrupts(agent, thread_id) for action in i.value["action_requests"]]
+
+
+def resume_agent(agent, thread_id: str, user, approved: bool, count: int) -> dict:
+    """Continue a paused turn with one answer for all its actions."""
+    decision = {"type": "approve"} if approved else {"type": "reject", "message": DECLINED}
+    return agent.invoke(Command(resume={"decisions": [decision] * count}), config=thread_config(thread_id), context=user)
+
+
+def decline_pending(agent, thread_id: str) -> None:
+    """Close a paused action without running it and without calling the model.
+    Every tool call needs a result, or the next model call is rejected."""
+    if not _interrupts(agent, thread_id):
+        return
+    last = agent.get_state(thread_config(thread_id)).values["messages"][-1]
+    results = [ToolMessage(content=DECLINED, tool_call_id=c["id"], name=c["name"]) for c in last.tool_calls]
+    agent.update_state(thread_config(thread_id), {"messages": results}, as_node="tools")
 
 
 def tools_used(messages: list) -> set[str]:

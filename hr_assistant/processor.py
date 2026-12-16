@@ -17,7 +17,7 @@ from pptx import Presentation
 from pypdf import PdfReader
 
 from hr_assistant import config
-from hr_assistant.document_loader import extract_policy_category
+from hr_assistant.document_loader import extract_audience, extract_policy_category
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ def parse_bytes(name: str, raw_bytes: bytes) -> str:
     """A file's plain text, with the parser picked by extension."""
     ext = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext == ".txt":
-        return raw_bytes.decode("utf-8")
+        return raw_bytes.decode("utf-8").replace("\r\n", "\n")  # files saved on Windows
     parser = _PARSERS.get(ext)
     if parser is None:
         raise ValueError(f"No parser registered for file extension {ext!r} ({name})")
@@ -73,7 +73,7 @@ def process_raw_to_json(bucket_name: str = config.GCS_BUCKET_NAME) -> int:
     record in GCS. Returns how many records were written.
 
     The record holds exactly what load_processed_documents_from_gcs() reads
-    back: source, policy_category, text, raw_gcs_path.
+    back: source, policy_category, audience, text, raw_gcs_path.
     """
     client = storage.Client(project=config.PROJECT_ID)
     bucket = client.bucket(bucket_name)
@@ -88,6 +88,7 @@ def process_raw_to_json(bucket_name: str = config.GCS_BUCKET_NAME) -> int:
             record = {
                 "source": filename,
                 "policy_category": extract_policy_category(text),
+                "audience": extract_audience(text),
                 "text": text,
                 "raw_gcs_path": f"gs://{bucket_name}/{blob.name}",
             }

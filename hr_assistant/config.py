@@ -123,6 +123,8 @@ RERANK_CANDIDATE_K = 12  # wider shortlist retrieved before re-ranking
 HR_POLICY_CATEGORIES = {
     "Leave", "Work From Home", "Probation", "Notice Period", "Reimbursement",
     "Code of Conduct", "Holidays", "Maternity Paternity", "Travel Expense", "Exit Process",
+    # In data/restricted/. The audience filter decides who can reach these.
+    "Manager Handbook", "HR Operations",
 }
 
 # Post-rerank relevance score cutoff — below this, the tool reports "not

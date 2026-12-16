@@ -35,6 +35,21 @@ def extract_policy_category(text: str) -> str:
     return "Unknown"
 
 
+AUDIENCES = ("all", "manager", "hr")
+
+
+def extract_audience(text: str) -> str:
+    """Who may read a document, from its "Audience: X" line. No line means
+    everyone. An unknown value is an error, not a guess."""
+    for line in text.splitlines()[:6]:
+        if line.strip().lower().startswith("audience:"):
+            audience = line.split(":", 1)[1].strip().lower()
+            if audience not in AUDIENCES:
+                raise ValueError(f"Unknown audience {audience!r}. Use one of: {', '.join(AUDIENCES)}.")
+            return audience
+    return "all"
+
+
 # load raw data from gcs 
 
 def load_documents_from_gcs(
@@ -51,13 +66,14 @@ def load_documents_from_gcs(
     for blob in bucket.list_blobs(prefix=prefix):
         if not blob.name.endswith(".txt"):
             continue
-        text = blob.download_as_text()
+        text = blob.download_as_text().replace("\r\n", "\n")  # files saved on Windows
         filename = blob.name.rsplit("/", 1)[-1]
         documents.append(Document(
             page_content=text,
             metadata={
                 "source": filename,
                 "policy_category": extract_policy_category(text),
+                "audience": extract_audience(text),
                 "gcs_path": f"gs://{bucket_name}/{blob.name}",
             },
         ))
@@ -88,6 +104,7 @@ def load_processed_documents_from_gcs(
                 metadata={
                     "source": record["source"],
                     "policy_category": record["policy_category"],
+                    "audience": record.get("audience") or extract_audience(record["text"]),
                     "gcs_path": record["raw_gcs_path"],
                 },
             ))

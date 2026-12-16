@@ -6,7 +6,7 @@ import pytest
 from langchain_core.documents import Document
 
 from hr_assistant import config
-from hr_assistant.document_loader import extract_policy_category
+from hr_assistant.document_loader import extract_audience, extract_policy_category
 from hr_assistant.splitter import split_into_chunks
 
 POLICIES = sorted(Path("data").glob("*.txt"))
@@ -20,6 +20,17 @@ def test_there_are_ten_policies():
 def test_every_policy_has_an_allowed_category(path):
     category = extract_policy_category(path.read_text(encoding="utf-8"))
     assert category in config.HR_POLICY_CATEGORIES
+
+
+def test_only_the_restricted_files_have_an_audience():
+    assert {extract_audience(p.read_text(encoding="utf-8")) for p in POLICIES} == {"all"}
+    restricted = {p.stem: extract_audience(p.read_text(encoding="utf-8")) for p in Path("data/restricted").glob("*.txt")}
+    assert restricted == {"manager_handbook": "manager", "hr_operations_guide": "hr"}
+
+
+def test_a_misspelled_audience_is_an_error():
+    with pytest.raises(ValueError, match="managers"):
+        extract_audience("TITLE\nAudience: managers")
 
 
 def test_noise_files_are_not_hr():

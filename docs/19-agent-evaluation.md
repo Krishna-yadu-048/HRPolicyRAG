@@ -60,6 +60,9 @@ code; no model decides the result.
 
 - **Task success** comes with a 95% bootstrap interval. Tasks are resampled,
   not single runs, because three runs of one task are not independent.
+- **Right outcome, ignoring tools** counts a run if its answer and records are
+  right, even without the expected tool. Use it to compare with the search-only
+  baseline, which can't call tools it doesn't have.
 - **Consistency (pass^3)** is the chance that three runs of a task all
   succeed. It comes from [tau-bench](https://arxiv.org/abs/2406.12045). An
   agent that is right two times out of three isn't reliable enough to act.

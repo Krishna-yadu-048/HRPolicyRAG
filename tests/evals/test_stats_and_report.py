@@ -38,3 +38,11 @@ def test_a_small_change_is_not_called_an_improvement():
 
 def test_failures_are_listed_without_breaking_the_table():
     assert "answer lacks a/b" in report.build([_result("a", [False], "1")])
+
+
+def test_right_outcome_ignores_only_the_tool_check():
+    result = _result("a", [False, False], "1")
+    result["runs"][0]["problems"] = ["wrong tools or arguments"]
+    result["runs"][1]["problems"] = ["answer lacks x", "wrong tools or arguments"]
+    assert [report.right_outcome(r) for r in result["runs"]] == [True, False]
+    assert "| **Right outcome, ignoring tools** | 50%" in report.build([result])

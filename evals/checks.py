@@ -6,6 +6,8 @@ from datetime import date
 
 from agentevals.trajectory.match import create_trajectory_match_evaluator
 
+WRONG_TOOLS = "wrong tools or arguments"
+
 _WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 _MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
            "November", "December"]
@@ -111,7 +113,7 @@ def score(task: dict, run: dict) -> dict:
         [f"answer lacks {m}" for m in missing]
         + [f"answer reveals {f}" for f in leaked]
         + changes
-        + ([] if used_tools else ["wrong tools or arguments"])
+        + ([] if used_tools else [WRONG_TOOLS])
     )
     return {
         "success": not problems,

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from evals import dataset, stats
 from evals.cache_check import OUTPUT as CACHE_OUTPUT
+from evals.checks import WRONG_TOOLS
 from evals.runner import RESULTS
 
 OUTPUT = Path(__file__).with_name("RESULTS.md")
@@ -27,12 +28,19 @@ def _rate(runs: list[dict]) -> str:
     return f"{stats.mean(per_task):.0%} ({low:.0%} to {high:.0%})"
 
 
+def right_outcome(run: dict) -> bool:
+    """Right answer and right records, whichever tools were used. The fair way
+    to compare with an agent that doesn't have those tools."""
+    return not [p for p in run["problems"] if p != WRONG_TOOLS]
+
+
 def summary(result: dict) -> dict[str, str]:
     runs, k = result["runs"], result["settings"]["trials"]
     ran = [r for r in runs if "crash" not in r]
     seconds = [r["seconds"] for r in ran]
     rows = {
         "**Task success**": _rate(runs),
+        "**Right outcome, ignoring tools**": _rate([r | {"success": right_outcome(r)} for r in runs]),
         "Task success, test split only": _rate([r for r in runs if r["split"] == "test"]),
         f"Consistency (pass^{k}): all {k} runs succeed": f"{stats.pass_hat_k(list(_per_task(runs).values()), k):.0%}",
         "Right tools and arguments": f"{stats.mean(r['tools_ok'] for r in runs):.0%}",
@@ -54,15 +62,15 @@ def _table(header: list[str], rows: list[list[str]]) -> list[str]:
     return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header), *("| " + " | ".join(r) + " |" for r in rows), ""]
 
 
-def difference(first: dict, last: dict) -> str:
-    """The change in task success between two runs of the same tasks."""
-    a, b = _per_task(first["runs"]), _per_task(last["runs"])
+def difference(first: dict, last: dict, name: str = "task success", passed=lambda run: run["success"]) -> str:
+    """The change in a pass rate between two runs of the same tasks."""
+    a, b = (_per_task([r | {"success": passed(r)} for r in result["runs"]]) for result in (first, last))
     shared = sorted(a.keys() & b.keys())
     gaps = [b[t][0] / b[t][1] - a[t][0] / a[t][1] for t in shared]
     low, high = stats.interval(gaps)
     text = f"{stats.mean(gaps):+.0%} (95% interval {low:+.0%} to {high:+.0%})"
     verdict = "" if low > 0 or high < 0 else " The interval includes zero, so this could be luck."
-    return f"Change in task success from `{first['label']}` to `{last['label']}`: **{text}**.{verdict}"
+    return f"Change in {name} from `{first['label']}` to `{last['label']}`: **{text}**.{verdict}"
 
 
 def _cache_section(cache: dict) -> list[str]:
@@ -70,7 +78,9 @@ def _cache_section(cache: dict) -> list[str]:
         "## Answer cache", "",
         f"At the threshold of {cache['threshold']}, with `{cache['embeddings']}`:", "",
         f"- **Wrong hits:** {len(cache['wrong_hits'])} of {cache['different_pairs']} pairs that look alike but have different answers",
-        f"- **Correct hits:** {cache['correct_hits']} of {cache['same_pairs']} pairs with the same meaning", "",
+        f"- **Correct hits:** {cache['correct_hits']} of {cache['same_pairs']} pairs with the same meaning",
+        *([f"- **With similarity alone** (the rule before the key-word check): {len(cache['wrong_hits_by_similarity_alone'])} wrong and "
+           f"{cache['correct_hits_by_similarity_alone']} correct"] if "wrong_hits_by_similarity_alone" in cache else []), "",
     ]
 
 
@@ -90,6 +100,7 @@ def build(results: list[dict], cache: dict | None = None) -> str:
     if len(results) > 1:
         if results[0]["settings"]["tasks"] == results[-1]["settings"]["tasks"]:
             lines += [difference(results[0], results[-1]), ""]
+            lines += [difference(results[0], results[-1], "right outcome, ignoring tools,", right_outcome), ""]
         else:
             lines += ["The runs used different task files, so they can't be compared directly.", ""]
 

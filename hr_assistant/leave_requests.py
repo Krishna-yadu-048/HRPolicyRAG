@@ -112,13 +112,17 @@ def may_decide(approver: hr_db.Employee, request: dict) -> bool:
     return hr_db.get_employee(request["employee_id"]).manager_id == approver.id
 
 
-def waiting_for(approver: hr_db.Employee) -> list[dict]:
-    """The requests this person can decide now, oldest first."""
+def all_pending() -> list[dict]:
+    """Every pending request, oldest first."""
     table = hr_db.leave_requests
     with hr_db.engine().connect() as conn:
-        pending = [dict(r) for r in conn.execute(
+        return [dict(r) for r in conn.execute(
             sa.select(table).where(table.c.status == "pending").order_by(table.c.id)).mappings()]
-    return [r for r in pending if may_decide(approver, r)]
+
+
+def waiting_for(approver: hr_db.Employee) -> list[dict]:
+    """The requests this person can decide now, oldest first."""
+    return [r for r in all_pending() if may_decide(approver, r)]
 
 
 def record_decision(request_id: int, step: str, approver_id: str, decision: str, note: str) -> None:

@@ -14,6 +14,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 RUN python -c "from fastembed import SparseTextEmbedding; SparseTextEmbedding(model_name='Qdrant/bm25')"
 
 COPY hr_assistant/ ./hr_assistant/
+COPY ui/ ./ui/
 COPY data/ ./data/
 COPY app.py ingest.py evaluate.py main.py demo_reliability.py redteam_test.py ./
 

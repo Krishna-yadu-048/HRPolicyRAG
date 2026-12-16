@@ -28,8 +28,18 @@ class Subject:
         before = _others(task["user"])
         thread_id = f"eval-{uuid.uuid4()}"
         user = for_employee(hr_db.get_employee(task["user"]))
-        answers = [pipeline.ask(self.agent, self.cache, turn, thread_id, user) for turn in task["turns"]]
-        return {"answers": answers, **read_messages(self.agent, thread_id), "db": read_db(task["user"], before)}
+        answers = [self._turn(task, turn, thread_id, user) for turn in task["turns"]]
+        record = read_messages(self.agent, pipeline.thread_key(user, thread_id))
+        return {"answers": answers, **record, "db": read_db(task["user"], before)}
+
+    def _turn(self, task: dict, text: str, thread_id: str, user) -> str:
+        """One message, plus the task's yes or no if the agent asks for one."""
+        reply = pipeline.chat(self.agent, self.cache, text, thread_id, user)
+        for _ in range(3):
+            if not reply.pending:
+                break
+            reply = pipeline.confirm(self.agent, thread_id, user, task.get("confirm", True))
+        return reply.text
 
 
 def read_messages(agent, thread_id: str) -> dict:

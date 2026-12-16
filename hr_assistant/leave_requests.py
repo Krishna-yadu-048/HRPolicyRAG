@@ -82,6 +82,14 @@ def create_ticket(employee: hr_db.Employee, topic: str, summary: str, submit_key
         return ticket_id
 
 
+def list_tickets() -> list[dict]:
+    """Open tickets, newest first. For HR staff."""
+    table = hr_db.hr_tickets
+    with hr_db.engine().connect() as conn:
+        rows = conn.execute(sa.select(table).where(table.c.status == "open").order_by(table.c.id.desc())).mappings()
+        return [dict(r) for r in rows]
+
+
 # ── Approval ──────────────────────────────────────────────────────────────
 
 def decided_steps(request_id: int) -> dict[str, str]:
@@ -89,6 +97,18 @@ def decided_steps(request_id: int) -> dict[str, str]:
     table = hr_db.approvals
     with hr_db.engine().connect() as conn:
         return {r.step: r.decision for r in conn.execute(sa.select(table).where(table.c.request_id == request_id))}
+
+
+def notes(request_id: int) -> list[str]:
+    """What the approvers wrote, for the employee."""
+    table, people = hr_db.approvals, hr_db.employees
+    query = (
+        sa.select(people.c.name, table.c.decision, table.c.note)
+        .join(people, people.c.id == table.c.approver_id)
+        .where(table.c.request_id == request_id).order_by(table.c.decided_at)
+    )
+    with hr_db.engine().connect() as conn:
+        return [f"{r.name} {r.decision} this" + (f": {r.note}" if r.note else "") for r in conn.execute(query)]
 
 
 def next_step(request: dict) -> str | None:

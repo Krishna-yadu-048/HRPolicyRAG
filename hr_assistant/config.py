@@ -25,6 +25,10 @@ APP_MODE = (os.getenv("APP_MODE") or ("cloud" if PROJECT_ID else "local")).strip
 IS_LOCAL = APP_MODE == "local"
 LOCAL_DIR = os.getenv("LOCAL_DIR", ".local")
 
+# Demo mode lets anyone act as any of the made-up employees. On by default
+# only in local mode. Never turn it on with real employee records.
+DEMO_MODE = (os.getenv("DEMO_MODE") or str(IS_LOCAL)).strip().lower() == "true"
+
 LOCATION = os.getenv("LOCATION")  # Vertex AI region — used by hr_assistant/llm.py
 # REGION (Cloud Run deploy region) is a gcloud/commands.md concern only; no
 # Python here reads it, so it is deliberately not mirrored into config.

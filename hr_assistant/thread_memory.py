@@ -8,6 +8,7 @@ around a normal turn:
   tools_used              — which tools that turn called
   pending_actions         — what the thread is waiting for the user to confirm
   resume_agent            — continue it with a yes or no
+  transcript              — the saved conversation, for the chat page
   decline_pending         — close it as "no" when the user moves on
   record_turn             — write a (Q, A) pair WITHOUT running the agent
                             (used on a semantic-cache hit)
@@ -76,6 +77,13 @@ def decline_pending(agent, thread_id: str) -> None:
     last = agent.get_state(thread_config(thread_id)).values["messages"][-1]
     results = [ToolMessage(content=DECLINED, tool_call_id=c["id"], name=c["name"]) for c in last.tool_calls]
     agent.update_state(thread_config(thread_id), {"messages": results}, as_node="tools")
+
+
+def transcript(agent, thread_id: str) -> list[tuple[str, str]]:
+    """The saved conversation as ("user" | "assistant", text) pairs."""
+    values = agent.get_state(thread_config(thread_id)).values or {}
+    names = {"human": "user", "ai": "assistant"}
+    return [(names[m.type], m.text) for m in values.get("messages", []) if m.type in names and m.text.strip()]
 
 
 def tools_used(messages: list) -> set[str]:

@@ -26,7 +26,8 @@ st.set_page_config(page_title="HR Policy Assistant", page_icon="🤖")
 st.title("🤖 HR Policy Assistant")
 st.caption("Ask me anything about company HR policy — leave, WFH, notice period, and more.")
 
-from hr_assistant import config
+from hr_assistant import config, hr_db
+from hr_assistant.identity import for_employee, from_email
 
 
 def _auth_configured() -> bool:
@@ -50,10 +51,20 @@ if _auth_configured():
         st.button("Log out", on_click=st.logout)
         st.stop()
 
+    user = from_email(st.user.email)
     st.sidebar.caption(f"Logged in as {st.user.email}")
+    if not user.signed_in:
+        st.sidebar.info("No employee record for this email. Policy questions only.")
     st.sidebar.button("Log out", on_click=st.logout)
 else:
-    st.sidebar.warning("Open local mode — Google login is not configured.")
+    # No login configured: pick one of the made-up employees to act as.
+    st.sidebar.warning("Demo mode: no login is configured.")
+    people = {e.id: e for e in hr_db.list_employees()}
+    chosen = st.sidebar.selectbox(
+        "Act as", list(people), index=list(people).index("E004"),
+        format_func=lambda i: f"{people[i].name}, {people[i].job_title}",
+    )
+    user = for_employee(people[chosen])
 
 
 st.sidebar.caption(f"🛡️ Safety guardrail: {config.GUARDRAIL_PROVIDER}")
@@ -65,6 +76,12 @@ def get_agent():
 
 
 agent, cache = get_agent()
+
+# Switching person starts a new conversation, so nothing carries over.
+if st.session_state.get("employee_id") != user.employee_id:
+    st.session_state.employee_id = user.employee_id
+    st.session_state.thread_id = str(uuid.uuid4())
+    st.session_state.messages = []
 
 if "thread_id" not in st.session_state:
     # One thread_id per browser session — keeps this conversation's memory
@@ -92,7 +109,7 @@ if question:
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            answer = ask(agent, cache, question, thread_id=st.session_state.thread_id)
+            answer = ask(agent, cache, question, thread_id=st.session_state.thread_id, user=user)
         if answer in (INPUT_BLOCKED_MESSAGE, OUTPUT_BLOCKED_MESSAGE):
             st.warning(answer)
         else:

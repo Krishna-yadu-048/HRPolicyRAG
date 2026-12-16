@@ -4,7 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from hr_assistant import config, pipeline, prompts
-from hr_assistant.semantic_cache import SemanticCache, is_general_question
+from hr_assistant.semantic_cache import SemanticCache, is_general_question, key_words
 from tests.fakes import WordEmbeddings
 
 
@@ -102,3 +102,31 @@ def test_an_answer_from_personal_data_is_never_shared(setup):
 ])
 def test_personal_questions_skip_the_cache(question, general):
     assert is_general_question(question) is general
+
+
+class AlwaysSimilar(WordEmbeddings):
+    """The worst case: every question looks the same to the embeddings."""
+
+    def embed_query(self, text):
+        return [1.0, 0.0]
+
+
+@pytest.mark.parametrize(("stored", "asked", "hit"), [
+    ("Which class is booked for flights under six hours?", "Which class is booked for flights over six hours?", False),
+    ("Who approves claims under the limit?", "Who approves claims over the limit?", False),
+    ("Is sick leave paid?", "Is casual leave paid?", False),
+    ("Which expenses are reimbursable?", "Which expenses are not reimbursable?", False),
+    ("What happens before the last working day?", "What happens after the last working day?", False),
+    ("What is the minimum notice for leave?", "What is the maximum notice for leave?", False),
+    ("What is the notice period during probation?", "How long is the notice period during probation?", True),
+    ("How many sick leave days do employees get?", "How many days of sick leave do I get?", True),
+])
+def test_a_hit_needs_the_same_key_words(monkeypatch, stored, asked, hit):
+    monkeypatch.setattr("hr_assistant.semantic_cache.get_embeddings_model", AlwaysSimilar)
+    cache = SemanticCache()
+    cache.store(stored, "answer")
+    assert (cache.lookup(asked) is not None) is hit
+
+
+def test_not_is_a_key_word():
+    assert key_words("What can't be claimed?") == key_words("What cannot be claimed?") != key_words("What can be claimed?")

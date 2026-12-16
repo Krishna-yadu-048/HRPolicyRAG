@@ -70,11 +70,18 @@ reaches the model for the wrong person, so no prompt can talk it out.
 
 ## The shared cache
 
-Answers are cached for everyone, so three conditions must all hold:
+Answers are cached for everyone, so four conditions must all hold:
 
 1. The question is general and starts the conversation.
 2. The answer used the policy search and no personal tool.
 3. The next reader may read the same documents.
+4. The two questions are similar **and** use the same key words.
+
+The fourth rule came from measuring. Embeddings see "flights under six hours"
+and "flights over six hours" as nearly identical (0.985), so similarity alone
+gave 2 wrong hits in 16. Raising the threshold doesn't help, because real
+rewordings score lower than that. The price is fewer hits: a reworded question
+with different key words now goes to the model.
 
 `uv run python -m evals cache` checks 16 pairs of questions that look alike but
 have different answers, such as sick leave and casual leave.

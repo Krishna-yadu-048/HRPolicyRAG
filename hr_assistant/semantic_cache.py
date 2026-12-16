@@ -14,13 +14,16 @@ limit, and a cached answer shouldn't outlive a policy change + re-ingest.
 The oldest entry is evicted once the cache is full; entries older than the
 TTL are ignored on lookup (and drop off naturally as new ones arrive).
 
-Three rules keep one person's answer from reaching another wrongly:
+Four rules keep one person's answer from reaching another wrongly:
   - pipeline.ask() only uses the cache for the FIRST question of a
     conversation. A follow-up like "and in more detail?" means something
     different in every conversation, so it is never looked up or stored.
   - Questions about the user's own situation skip the cache, and an answer is
     stored only if it came from the policy search alone (see is_general_question
     and pipeline.ask).
+  - Similar is not enough. Embeddings score "flights under six hours" and
+    "flights over six hours" at 0.985, so a hit also needs the same key words
+    (see key_words).
   - Every entry has a scope: the reader's role, policy version, model and
     prompt. Change any of them and the old answers stop matching.
 
@@ -59,6 +62,23 @@ _PERSONAL = re.compile(
 def is_general_question(question: str) -> bool:
     """True if every user should get the same answer."""
     return _PERSONAL.search(question.replace("\u2019", "'")) is None
+
+
+# Words that carry no topic of their own. "not", "under" and "over" are left
+# out on purpose: they change the answer.
+_FILLER = frozenset(
+    "a about an and any are as at be been being by can could describe do does each employee employees "
+    "entitled every explain for from get gets give given has have how i in is it its long many may me much "
+    "my of on or our please receive should so tell that the their them there they this to us was we were "
+    "what when which while who whose will with would you your".split()
+)
+
+
+def key_words(question: str) -> frozenset[str]:
+    """The words that decide what a question is about, without plurals."""
+    text = question.lower().replace("\u2019", "'").replace("can't", "not").replace("cannot", "not").replace("n't", " not")
+    words = set(re.findall(r"[a-z0-9]+", text)) - _FILLER
+    return frozenset(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in words)
 
 
 class SemanticCache:
@@ -101,7 +121,8 @@ class SemanticCache:
     def lookup(self, question: str, audiences: tuple[str, ...] = ("all",)) -> str | None:
         """Return the cached answer for a near-duplicate question from someone
         allowed to read the same documents, or None."""
-        entries = self._usable_entries(audiences)
+        wanted = key_words(question)
+        entries = [e for e in self._usable_entries(audiences) if key_words(e["question"]) == wanted]
         if not entries:
             logger.info("CACHE MISS (nothing usable stored)")
             return None

@@ -13,7 +13,7 @@ cloud provisioning, deployment, and teardown.
 PROJECT_ID=rag-hr-assistant-demo
 PROJECT_NUMBER=564821241199
 REGION=us-central1
-LOCATION=us-central1
+LOCATION=global
 GCS_BUCKET_NAME=rag-hr-assistant-demo-hr-policies
 BILLING_ACCOUNT_ID=<your-billing-account-id>
 MODEL_ARMOR_LOCATION=us
@@ -230,7 +230,7 @@ Put the non-secret config + API keys in a gitignored `deploy.env.yaml`
 ```yaml
 # deploy.env.yaml  — gitignored, never committed
 PROJECT_ID: "rag-hr-assistant-demo"
-LOCATION: "us-central1"
+LOCATION: "global"
 GCS_BUCKET_NAME: "rag-hr-assistant-demo-hr-policies"
 QDRANT_COLLECTION_NAME: "hr_policies"
 QDRANT_NOISY_COLLECTION_NAME: "hr_policies_noisy_demo"

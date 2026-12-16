@@ -39,9 +39,9 @@ def test_vertex_mode_falls_back_to_groq(monkeypatch):
 
 
 def test_local_files_include_every_noise_format():
-    assert len(ingestion.load_local_documents()) == 10
+    assert len(ingestion.load_local_documents()) == 12
     documents = ingestion.load_local_documents(noise=True)
-    assert len(documents) == 18
+    assert len(documents) == 20
     assert {d.metadata["source"].rsplit(".")[-1] for d in documents} == {"txt", "pdf", "docx", "pptx"}
     assert "Unknown" not in {d.metadata["policy_category"] for d in documents}
 

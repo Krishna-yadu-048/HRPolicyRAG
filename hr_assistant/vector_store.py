@@ -9,12 +9,15 @@ DENSE - vector search
 SPARSE - keyword search
 
 Two entry points:
-  - build_vector_store(chunks, ...)  — embed + upsert. Only ingestion (09) calls this.
+  - build_vector_store(chunks, ...)  — embed + upsert, then delete every chunk
+                            that isn't in the new set. Only ingestion (09) calls this.
   - load_vector_store(name)          — connect to an EXISTING collection, no
                             embedding. pipeline / evaluation use this.
 """
 
+import hashlib
 import os
+import time
 import uuid
 from functools import lru_cache
 
@@ -24,6 +27,8 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    FilterSelector,
+    HasIdCondition,
     MatchAny,
     Modifier,
     PayloadSchemaType,
@@ -41,6 +46,8 @@ from hr_assistant.embeddings import get_embeddings_model
 
 _ID_NAMESPACE = uuid.UUID("5b9c1a1e-8b1a-4f7d-9d5e-2b6a7c9d1e3f")  # fixed, arbitrary
 _SPARSE_MODEL = "Qdrant/bm25" #keyword search
+_VERSION_TTL_SECONDS = 60
+_versions: dict[str, tuple[float, str]] = {}  # collection -> (read at, version)
 
 
 @lru_cache(maxsize=1)
@@ -107,18 +114,44 @@ def _stable_chunk_id(chunk) -> str:
     always maps to the same Qdrant point ID. Without this,
     QdrantVectorStore.from_documents generates a fresh random ID every call,
     so re-running `ingest.py` would INSERT duplicate copies instead of
-    overwriting. With stable IDs, re-ingestion is a true upsert."""
+    overwriting. Changed text gets a new ID, so build_vector_store also
+    deletes the chunks it replaces."""
     key = f"{chunk.metadata.get('source', '')}::{chunk.page_content}"
     return str(uuid.uuid5(_ID_NAMESPACE, key))
 
 
 
+def _chunks_version(chunks) -> str:
+    """A short fingerprint of the corpus: changes when any policy text does."""
+    digest = hashlib.sha256()
+    for chunk_id in sorted(_stable_chunk_id(c) for c in chunks):
+        digest.update(chunk_id.encode())
+    return digest.hexdigest()[:12]
+
+
+def corpus_version(collection_name: str) -> str:
+    """The fingerprint saved with the collection, re-read at most once a
+    minute. Empty for a collection built before versions existed."""
+    now = time.monotonic()
+    read_at, version = _versions.get(collection_name, (0.0, ""))
+    if version and now - read_at < _VERSION_TTL_SECONDS:
+        return version
+    points, _ = _qdrant_client().scroll(collection_name, limit=1, with_payload=True)
+    metadata = (points[0].payload or {}).get("metadata", {}) if points else {}
+    version = metadata.get("corpus_version", "")
+    _versions[collection_name] = (now, version)
+    return version
+
+
 def _ensure_collection(collection_name: str, hybrid: bool) -> None:
-    """Create the collection if it isn't there yet."""
+    """Create the collection, or recreate it if the embedding size changed."""
     client = _qdrant_client()
-    if client.collection_exists(collection_name):
-        return
     size = len(get_embeddings_model().embed_query("size"))
+    if client.collection_exists(collection_name):
+        current = client.get_collection(collection_name).config.params.vectors
+        if getattr(current, "size", None) == size:
+            return
+        client.delete_collection(collection_name)
     client.create_collection(
         collection_name,
         vectors_config=VectorParams(size=size, distance=Distance.COSINE),
@@ -130,7 +163,10 @@ def _ensure_collection(collection_name: str, hybrid: bool) -> None:
 
 def build_vector_store(chunks, hybrid: bool = True,
         collection_name: str = config.QDRANT_COLLECTION_NAME) -> QdrantVectorStore:
-    """Embed every chunk and upsert into a Qdrant collection.
+    """Make a Qdrant collection hold exactly these chunks.
+
+    New and changed chunks are written first and outdated ones deleted after,
+    so a running app never sees an empty collection.
 
     hybrid=True (the default, matching load_vector_store) also computes
     sparse (keyword/BM25) vectors — a DENSE-only collection built here
@@ -138,9 +174,22 @@ def build_vector_store(chunks, hybrid: bool = True,
     clean HR collection; ingestion also builds the mixed
     config.QDRANT_NOISY_COLLECTION_NAME.
     """
+    if not chunks:
+        raise ValueError("No chunks to store. Refusing to empty the collection.")
+
+    version = _chunks_version(chunks)
+    for chunk in chunks:
+        chunk.metadata["corpus_version"] = version
+    ids = [_stable_chunk_id(c) for c in chunks]
+
     _ensure_collection(collection_name, hybrid)
     store = _open_store(collection_name, hybrid)
-    store.add_documents(chunks, ids=[_stable_chunk_id(c) for c in chunks])
+    store.add_documents(chunks, ids=ids)
+    store.client.delete(
+        collection_name,
+        points_selector=FilterSelector(filter=Filter(must_not=[HasIdCondition(has_id=ids)])),
+    )
+    _versions.pop(collection_name, None)
 
     # Qdrant Cloud requires a payload index to filter on a field — without
     # this, get_retriever's filter_categories fails with "Index required but

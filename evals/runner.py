@@ -31,6 +31,7 @@ def use_eval_database() -> None:
     os.makedirs(config.LOCAL_DIR, exist_ok=True)
     path = os.path.abspath(os.path.join(config.LOCAL_DIR, "eval.db")).replace("\\", "/")
     os.environ["DATABASE_URL"] = f"sqlite:///{path}"
+    os.environ["STATE_DB"] = os.path.join(config.LOCAL_DIR, "eval-state.db")
     os.environ["HR_TODAY"] = clock.DEMO_TODAY.isoformat()
 
 

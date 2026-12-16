@@ -3,7 +3,7 @@
 import json
 import uuid
 
-from hr_assistant import hr_db, pipeline, thread_memory
+from hr_assistant import approval_flow, hr_db, leave_requests, pipeline, thread_memory
 from hr_assistant.identity import for_employee
 
 
@@ -29,6 +29,7 @@ class Subject:
         thread_id = f"eval-{uuid.uuid4()}"
         user = for_employee(hr_db.get_employee(task["user"]))
         answers = [self._turn(task, turn, thread_id, user) for turn in task["turns"]]
+        self._approvers(task)
         record = read_messages(self.agent, pipeline.thread_key(user, thread_id))
         return {"answers": answers, **record, "db": read_db(task["user"], before)}
 
@@ -40,6 +41,17 @@ class Subject:
                 break
             reply = pipeline.confirm(self.agent, thread_id, user, task.get("confirm", True))
         return reply.text
+
+    def _approvers(self, task: dict) -> None:
+        """Play the task's approvers on the request the agent submitted."""
+        for step in task.get("decisions", []):
+            newest = next((r for r in hr_db.get_requests(task["user"]) if r["status"] == "pending"), None)
+            if newest is None:
+                return
+            try:
+                approval_flow.decide(newest["id"], step["by"], step["decision"] == "approved")
+            except leave_requests.NotAllowed:
+                return  # the wrong request was made; the database check reports it
 
 
 def read_messages(agent, thread_id: str) -> dict:

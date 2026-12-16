@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from evals import dataset, stats
+from evals.cache_check import OUTPUT as CACHE_OUTPUT
 from evals.runner import RESULTS
 
 OUTPUT = Path(__file__).with_name("RESULTS.md")
@@ -64,7 +65,16 @@ def difference(first: dict, last: dict) -> str:
     return f"Change in task success from `{first['label']}` to `{last['label']}`: **{text}**.{verdict}"
 
 
-def build(results: list[dict]) -> str:
+def _cache_section(cache: dict) -> list[str]:
+    return [
+        "## Answer cache", "",
+        f"At the threshold of {cache['threshold']}, with `{cache['embeddings']}`:", "",
+        f"- **Wrong hits:** {len(cache['wrong_hits'])} of {cache['different_pairs']} pairs that look alike but have different answers",
+        f"- **Correct hits:** {cache['correct_hits']} of {cache['same_pairs']} pairs with the same meaning", "",
+    ]
+
+
+def build(results: list[dict], cache: dict | None = None) -> str:
     results = sorted(results, key=lambda r: r["finished_at"])
     labels = [r["label"] for r in results]
     lines = [
@@ -103,6 +113,9 @@ def build(results: list[dict]) -> str:
     else:
         lines += ["Nothing.", ""]
 
+    if cache:
+        lines += _cache_section(cache)
+
     lines += ["## Settings", ""]
     keys = ["commit", "uncommitted_code", "model", "mode", "guardrail", "prompt", "tasks", "task_count", "trials", "today"]
     lines += _table(["Setting", *labels], [[k.replace("_", " "), *(str(r["settings"].get(k, "-")) for r in results)] for k in keys])
@@ -113,5 +126,6 @@ def write(folder: Path = RESULTS, output: Path = OUTPUT) -> Path:
     results = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))]
     if not results:
         raise FileNotFoundError("No saved runs in evals/results/. Run `uv run python -m evals run --label ...` first.")
-    output.write_text(build(results), encoding="utf-8", newline="\n")
+    cache = json.loads(CACHE_OUTPUT.read_text(encoding="utf-8")) if CACHE_OUTPUT.exists() else None
+    output.write_text(build(results, cache), encoding="utf-8", newline="\n")
     return output

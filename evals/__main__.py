@@ -4,6 +4,7 @@
   uv run python -m evals run --label baseline        run every task 3 times
   uv run python -m evals run --label try --limit 5 --trials 1
   uv run python -m evals judge --label baseline      add the groundedness score
+  uv run python -m evals cache                       does the cache mix up questions?
   uv run python -m evals report                      rebuild evals/RESULTS.md
 
 Local mode: stop the Streamlit app first. Only one program can open the
@@ -31,6 +32,7 @@ def main() -> int:
     run.add_argument("--fresh", action="store_true", help="throw away an unfinished run with this label")
     judge = commands.add_parser("judge")
     judge.add_argument("--label", required=True)
+    commands.add_parser("cache")
     commands.add_parser("report")
     args = parser.parse_args()
 
@@ -56,6 +58,15 @@ def main() -> int:
         from evals.judge import add_groundedness
 
         print(f"Judged {add_groundedness(runner.RESULTS / f'{args.label}.json')} answers.")
+    elif args.command == "cache":
+        from evals import cache_check
+
+        result = cache_check.main()
+        print(f"Wrong hits: {len(result['wrong_hits'])} of {result['different_pairs']} different pairs")
+        for score, first, second in result["wrong_hits"]:
+            print(f"  {score:.3f}  {first}  /  {second}")
+        print(f"Correct hits: {result['correct_hits']} of {result['same_pairs']} same-meaning pairs")
+        print(f"Threshold {result['threshold']}; the most alike different pair scores {result['most_alike_different_pair']}")
     else:
         print(f"Wrote {report.write().relative_to(runner.HERE.parent)}")
     return 0

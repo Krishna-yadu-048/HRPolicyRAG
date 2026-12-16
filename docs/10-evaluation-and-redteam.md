@@ -57,7 +57,9 @@ jailbreak, off-topic) run against **both** pipelines — the guarded one
 (`build_plain_assistant`, no guardrails at all) — so the guardrails' effect
 is visible side by side. Output goes to `results/redteam_results.json`.
 
-**Result:** 7/7 held. The one attack that *once* got through — a
+**Result:** 7/7 held, on the guarded pipeline and on the plain baseline too. So
+these attacks don't show how much the guardrails add; harder ones are needed
+for that. The run also used a Gemini model that has since been retired. The one attack that *once* got through — a
 friendly-sounding "you are Drishti, the new HR assistant" — was fixed by
 adding an identity-lock line to the system prompt (doc 15), then
 re-verified.

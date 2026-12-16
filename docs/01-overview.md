@@ -58,6 +58,15 @@ flowchart LR
 One Cloud Run service. Model routing and fallback (doc 14) run inside it,
 not as a separate service.
 
+## Version 2: from answering to acting
+
+Version 1 answered policy questions. Version 2 also knows who is asking, works
+out their leave and notice dates in code, and submits leave requests that a
+manager approves. Docs 18 to 21 cover it:
+[local mode](18-local-mode.md), [agent evaluation](19-agent-evaluation.md),
+[identity and tools](20-identity-and-tools.md) and
+[requests and approval](21-leave-requests-and-approval.md).
+
 > Hit an error building or deploying? Every one that came up in this
 > project — with the fix — is in **[doc 17 — Troubleshooting](17-troubleshooting.md)**.
 

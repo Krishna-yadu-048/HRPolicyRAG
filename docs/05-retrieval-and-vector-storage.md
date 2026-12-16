@@ -49,4 +49,18 @@ for r in results:
 - `k` too low → you miss a relevant chunk. `k` too high → you drown the
   model in noise. Re-ranking (doc 07) is what fixes a wide `k`.
 
+## Rebuilding after a policy changes
+
+`python ingest.py --force` makes the collection match the files exactly. It
+writes new and changed chunks, then deletes every chunk that is no longer in
+the files. An earlier version skipped the delete, so after an edit both the
+old and the new rule could be found. `tests/test_reingest.py` covers it.
+
+Each rebuild also stores a short fingerprint of the corpus, which the answer
+cache uses to drop answers from older policies.
+
+> In cloud mode the files come from Cloud Storage. `ingest.py` uploads and
+> overwrites, but doesn't delete: remove a withdrawn policy from the bucket
+> yourself before you rebuild.
+
 Next: **[doc 06 — Metadata Filtering & Hybrid Search](06-filtering-and-hybrid-search.md)**.

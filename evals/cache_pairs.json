@@ -1,0 +1,30 @@
+{
+ "same": [
+  ["How many days of paid annual leave do employees get?", "How many paid annual leave days are employees entitled to?"],
+  ["What is the notice period during probation?", "How long is the notice period while on probation?"],
+  ["How does maternity leave work?", "Please explain the maternity leave policy"],
+  ["What is the deadline for expense claims?", "How soon must expense claims be submitted?"],
+  ["How many public holidays does the company observe?", "What is the number of public holidays each year?"],
+  ["Which expenses are not reimbursable?", "What expenses can't be reimbursed?"],
+  ["When is the final settlement paid?", "How long does the final settlement take?"],
+  ["Who approves international travel?", "Whose approval is needed for international business trips?"]
+ ],
+ "different": [
+  ["What is the notice period during probation?", "What is the notice period after confirmation?"],
+  ["What is the notice period for Directors?", "What is the notice period for confirmed employees?"],
+  ["How many days of sick leave do employees get?", "How many days of casual leave do employees get?"],
+  ["How many days of annual leave do employees get?", "How many days of sick leave do employees get?"],
+  ["How long is maternity leave?", "How long is paternity leave?"],
+  ["How long is maternity leave?", "How long is adoption leave?"],
+  ["What is the deadline for travel expenses?", "What is the deadline for other expenses?"],
+  ["Who approves domestic travel?", "Who approves international travel?"],
+  ["What is the monthly internet allowance?", "What is the monthly mobile allowance?"],
+  ["When is the relieving letter issued?", "When is the final settlement paid?"],
+  ["Can annual leave be carried forward?", "Can sick leave be carried forward?"],
+  ["Can floating holidays be carried forward?", "Can annual leave be carried forward?"],
+  ["Which class can Directors fly on long flights?", "Which class can other employees fly on long flights?"],
+  ["Which class is booked for flights under six hours?", "Which class is booked for flights over six hours?"],
+  ["Who approves claims under the limit?", "Who approves claims over the limit?"],
+  ["How long is probation?", "How long can probation be extended?"]
+ ]
+}

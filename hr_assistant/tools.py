@@ -10,9 +10,10 @@ create_search_tool(): the plain tool — no category filter, no relevance
 gate. Kept only for the red-team plain baseline (build_plain_assistant).
 """
 
-from langchain.tools import tool
+from langchain.tools import ToolRuntime, tool
 
 from hr_assistant import config
+from hr_assistant.identity import GUEST, UserContext
 from hr_assistant.reranker import rerank, rerank_with_scores
 from hr_assistant.vector_store import get_retriever
 
@@ -44,29 +45,33 @@ def create_search_tool(vector_store):
 
 
 def create_guarded_search_tool(vector_store):
-    """Guarded version of the search tool. Two-layer scope guardrail:
+    """Guarded version of the search tool. Three layers:
 
     1. Retrieval is hard-filtered to config.HR_POLICY_CATEGORIES — non-HR
        chunks (Finance/Sales/Operations/Business) can never be returned by
        this tool at all, regardless of embedding similarity.
-    2. The reranked top result must clear config.RELEVANCE_THRESHOLD, or
+    2. Retrieval is also filtered by the signed-in user's role, so a manager
+       or HR document never reaches anyone else, not even the model.
+    3. The reranked top result must clear config.RELEVANCE_THRESHOLD, or
        the tool reports NOT_FOUND instead of a weak, technically-in-scope
        match — this is what RELIABILITY_SYSTEM_PROMPT tells the agent to
        treat as "politely refuse," not "guess anyway."
     """
 
     @tool
-    def search_hr_policy(question: str) -> str:
+    def search_hr_policy(question: str, runtime: ToolRuntime[UserContext]) -> str:
         """Search the HR policy documents for information about leave, work from home,
         probation, notice period, reimbursement, code of conduct, holidays, maternity/
-        paternity leave, travel expenses, or the exit process.
-        
+        paternity leave, travel expenses, or the exit process. Managers and HR staff
+        also get their own guides. Search one topic at a time.
+
         Do not use this for
         Finance, Sales, Operations, or Business questions — it will not find anything."""
         retriever = get_retriever(
             vector_store, 
             k=config.RERANK_CANDIDATE_K, 
-            filter_categories=config.HR_POLICY_CATEGORIES
+            filter_categories=config.HR_POLICY_CATEGORIES,
+            audiences=(runtime.context or GUEST).audiences,
         )
         candidates = retriever.invoke(question)
         if not candidates:

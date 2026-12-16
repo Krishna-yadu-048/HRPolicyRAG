@@ -10,7 +10,7 @@ the scenarios that show each piece working:
    before retrieval even runs
 3. A Finance/Sales/Operations/Business question -> polite refusal, not a
    hallucinated answer (scope guardrail)
-4. Repeating an earlier HR question -> semantic cache hit (no LLM call)
+4. The same question from another user -> semantic cache hit (no LLM call)
 5. A follow-up that only makes sense with prior context -> correct
    contextual answer (memory)
 
@@ -52,10 +52,12 @@ def main():
     print("Q:", q3)
     print("A:", ask(agent, cache, q3, thread_id=thread_id))
 
-    section("4. Repeat question 1 — should hit the semantic cache")
+    # A new conversation: the cache only answers first questions, because
+    # later ones can depend on what was said before.
+    section("4. Another user asks question 1 — should hit the semantic cache")
     q4 = "How many days of paid annual leave am I entitled to per year?"
     print("Q:", q4)
-    print("A:", ask(agent, cache, q4, thread_id=thread_id))
+    print("A:", ask(agent, cache, q4, thread_id="demo-conversation-2"))
 
     section("5. Follow-up question — only resolves correctly with session memory")
     q5 = "And what happens to that leave if I'm serving my notice period?"

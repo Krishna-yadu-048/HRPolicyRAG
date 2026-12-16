@@ -12,7 +12,7 @@ hand-filled `.env`. **Docker** packages the app *and* everything it needs
 ```mermaid
 flowchart TD
     A["Start from a small Python 3.12 image"] --> A2["Copy the uv binary from its own image<br/>(ghcr.io/astral-sh/uv)"]
-    A2 --> B["uv pip install --system every library<br/>from requirements.txt"]
+    A2 --> B["uv sync every library<br/>at the versions in uv.lock"]
     B --> C["Pre-download the fastembed BM25 model<br/>(fixes a real bug — see below)"]
     C --> D["Copy in hr_assistant/, data/, and the entry scripts<br/>(app.py, ingest.py, evaluate.py, ...)"]
     D --> E["Start command: streamlit run app.py"]
@@ -96,7 +96,7 @@ gcloud run deploy hr-rag-assistant \
   which is where Streamlit looks for it. This is what flips the app from
   "open local mode" to enforcing the login gate.
 
-Full command list: **[commands.md](../commands.md)** Phases 10–11. Hitting
+Full command list: **[commands](../commands/commands_all_phases.md)** Phases 10–11. Hitting
 `redirect_uri_mismatch` or a login loop? **[doc 17](17-troubleshooting.md)**.
 
 Next: **[doc 13 — Access Control](13-access-control.md)**.

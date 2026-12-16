@@ -89,4 +89,21 @@ Two steps, because two systems enforce access:
 
 Miss either step and that person is blocked.
 
+## After the login: which employee is this?
+
+The login proves an email. The app then matches it to an employee record,
+which decides whose data the agent can read and whether the Approvals page
+appears ([doc 20](20-identity-and-tools.md)).
+
+To try a deployed copy with the made-up company, link your own email to one of
+its people:
+
+```yaml
+EMPLOYEE_EMAIL_MAP: "you@gmail.com=E004,friend@gmail.com=E002"
+```
+
+If the login secret is missing, the deployed app shows an error and stays
+closed. An earlier version opened to everyone in that case. `DEMO_MODE=true`
+opens it on purpose, with a person selector, and is only for made-up data.
+
 Next: **[doc 14 — LLM Routing & Fallback](14-llm-routing.md)**.

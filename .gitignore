@@ -31,3 +31,9 @@ commands-security.md
 commands-deployment.md
 
 plan.csv
+
+# Local mode: on-disk Qdrant, the demo HR database, saved chats
+.local/
+
+# Unfinished eval runs
+evals/.partial/

@@ -13,7 +13,7 @@ cloud provisioning, deployment, and teardown.
 PROJECT_ID=rag-hr-assistant-demo
 PROJECT_NUMBER=564821241199
 REGION=us-central1
-LOCATION=us-central1
+LOCATION=global
 GCS_BUCKET_NAME=rag-hr-assistant-demo-hr-policies
 BILLING_ACCOUNT_ID=<your-billing-account-id>
 MODEL_ARMOR_LOCATION=us
@@ -134,10 +134,7 @@ gcloud model-armor templates describe $MODEL_ARMOR_TEMPLATE_ID --location=$MODEL
 ## Phase 6 — Local Python environment
 
 ```bash
-# Isolated virtual environment
-uv venv hrrenv
-source hrrenv/Scripts/activate        # Git Bash / macOS / Linux
-uv pip install -r requirements.txt
+uv sync                               # creates .venv with the locked versions
 ```
 
 ## Phase 7 — Configure `.env`
@@ -233,7 +230,7 @@ Put the non-secret config + API keys in a gitignored `deploy.env.yaml`
 ```yaml
 # deploy.env.yaml  — gitignored, never committed
 PROJECT_ID: "rag-hr-assistant-demo"
-LOCATION: "us-central1"
+LOCATION: "global"
 GCS_BUCKET_NAME: "rag-hr-assistant-demo-hr-policies"
 QDRANT_COLLECTION_NAME: "hr_policies"
 QDRANT_NOISY_COLLECTION_NAME: "hr_policies_noisy_demo"
@@ -249,7 +246,20 @@ QDRANT_API_KEY: "<your key>"
 GROQ_API_KEY: "<your key>"
 LANGSMITH_API_KEY: "<your key>"
 ALLOWED_EMPLOYEE_EMAILS: "employee1@example.com,employee2@example.com"
+EMPLOYEE_EMAIL_MAP: "employee1@example.com=E004,employee2@example.com=E002"
+DATABASE_URL: "<your Postgres URL>"
 ```
+
+`DATABASE_URL` can be any Postgres (Cloud SQL, Neon, Supabase). Cloud Run's disk
+is temporary, so without it every request and saved conversation is lost when
+the instance stops. The tables and the made-up company are created on first use.
+
+> **Upgrading from version 1?** Rebuild the collections before you deploy. The
+> new app refuses to open a collection that has no document audiences:
+>
+> ```bash
+> python ingest.py --force
+> ```
 
 Deploy — `--source .` builds the image on Cloud Build (from the `Dockerfile`,
 which installs deps with `uv`), pushes to Artifact Registry, and runs it.
@@ -297,7 +307,7 @@ Copy the **Client ID** and **Client secret**.
 > is the bare URL, login silently loops. If the string in `secrets.toml`
 > differs from the Console by even one character (`http`/`https`, a trailing
 > slash, the port), Google returns `Error 400: redirect_uri_mismatch`.
-> Full explanation + fix: **[docs/17-troubleshooting.md](docs/17-troubleshooting.md)**.
+> Full explanation + fix: **[docs/17-troubleshooting.md](../docs/17-troubleshooting.md)**.
 
 ```bash
 # Random signing key for the login cookie

@@ -2,6 +2,9 @@
 
     local data/ files  ->  GCS raw/  ->  GCS processed/  ->  Qdrant
 
+In local mode (APP_MODE=local) the files go straight from data/ to Qdrant on
+disk. Stop the app first: only one program can open that store.
+
 Idempotent: a Qdrant collection that already has data is left alone.
 
   python ingest.py                 # ingest whatever is missing

@@ -1,0 +1,22 @@
+{
+ "threshold": 0.93,
+ "different_pairs": 16,
+ "wrong_hits": [],
+ "same_pairs": 8,
+ "correct_hits": 1,
+ "wrong_hits_by_similarity_alone": [
+  [
+   0.985,
+   "Which class is booked for flights under six hours?",
+   "Which class is booked for flights over six hours?"
+  ],
+  [
+   0.991,
+   "Who approves claims under the limit?",
+   "Who approves claims over the limit?"
+  ]
+ ],
+ "correct_hits_by_similarity_alone": 3,
+ "most_alike_different_pair": 0.991,
+ "embeddings": "jinaai/jina-embeddings-v2-base-en"
+}

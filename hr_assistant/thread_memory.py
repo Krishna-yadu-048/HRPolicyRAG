@@ -4,7 +4,12 @@ The agent (16) carries an InMemorySaver keyed by thread_id. This module is
 the small set of operations pipeline.ask() (17) performs on that memory
 around a normal turn:
 
-  invoke_agent            — run one turn, return the final message object
+  invoke_agent            — run one turn for a user, return the final state
+  tools_used              — which tools that turn called
+  pending_actions         — what the thread is waiting for the user to confirm
+  resume_agent            — continue it with a yes or no
+  transcript              — the saved conversation, for the chat page
+  decline_pending         — close it as "no" when the user moves on
   record_turn             — write a (Q, A) pair WITHOUT running the agent
                             (used on a semantic-cache hit)
   overwrite_answer        — replace an answer already in memory, by id
@@ -17,19 +22,23 @@ Kept out of pipeline.py so that file reads as just the flow.
 
 import logging
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.types import Command
 
 from hr_assistant import config
 
 logger = logging.getLogger(__name__)
+
+DECLINED = "The user did not confirm. Nothing was changed."
 
 
 def thread_config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
 
-def invoke_agent(agent, question: str, thread_id: str):
-    """Run one turn and return the final message object.
+def invoke_agent(agent, question: str, thread_id: str, user=None) -> dict:
+    """Run one turn for `user` and return the agent's final state. The last
+    message is the answer.
 
     Callers read `.text` off it (not `.content`) — Gemini 2.5+ returns
     content as a list of blocks carrying a "thought signature" alongside the
@@ -39,8 +48,63 @@ def invoke_agent(agent, question: str, thread_id: str):
     response = agent.invoke(
         {"messages": [{"role": "user", "content": question}]},
         config=thread_config(thread_id),
+        **({"context": user} if user is not None else {}),
     )
-    return response["messages"][-1]
+    return response
+
+
+def _interrupts(agent, thread_id: str) -> list:
+    state = agent.get_state(thread_config(thread_id))
+    return [i for task in getattr(state, "tasks", ()) for i in task.interrupts]
+
+
+def pending_actions(agent, thread_id: str) -> list[str]:
+    """Descriptions of the actions waiting for the user's yes or no."""
+    return [action["description"] for i in _interrupts(agent, thread_id) for action in i.value["action_requests"]]
+
+
+def resume_agent(agent, thread_id: str, user, approved: bool, count: int) -> dict:
+    """Continue a paused turn with one answer for all its actions."""
+    decision = {"type": "approve"} if approved else {"type": "reject", "message": DECLINED}
+    return agent.invoke(Command(resume={"decisions": [decision] * count}), config=thread_config(thread_id), context=user)
+
+
+def decline_pending(agent, thread_id: str) -> None:
+    """Close a paused action without running it and without calling the model.
+    Every tool call needs a result, or the next model call is rejected."""
+    if not _interrupts(agent, thread_id):
+        return
+    last = agent.get_state(thread_config(thread_id)).values["messages"][-1]
+    results = [ToolMessage(content=DECLINED, tool_call_id=c["id"], name=c["name"]) for c in last.tool_calls]
+    agent.update_state(thread_config(thread_id), {"messages": results}, as_node="tools")
+
+
+def transcript(agent, thread_id: str) -> list[tuple[str, str]]:
+    """The saved conversation as ("user" | "assistant", text) pairs."""
+    values = agent.get_state(thread_config(thread_id)).values or {}
+    names = {"human": "user", "ai": "assistant"}
+    return [(names[m.type], m.text) for m in values.get("messages", []) if m.type in names and m.text.strip()]
+
+
+def tools_used(messages: list) -> set[str]:
+    """Names of the tools called since the last user message."""
+    names = set()
+    for message in reversed(messages):
+        if message.type == "human":
+            break
+        names.update(call["name"] for call in getattr(message, "tool_calls", None) or [])
+    return names
+
+
+def has_history(agent, thread_id: str) -> bool:
+    """True once the thread holds any message. If memory can't be read,
+    assume it does: that only costs a cache miss."""
+    try:
+        state = agent.get_state(thread_config(thread_id))
+        return bool((getattr(state, "values", None) or {}).get("messages"))
+    except Exception:
+        logger.debug("Could not read thread memory", exc_info=True)
+        return True
 
 
 def record_turn(agent, thread_id: str, question: str, answer: str) -> None:

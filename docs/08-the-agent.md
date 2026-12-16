@@ -1,5 +1,9 @@
 # 08. The Agent
 
+> This page describes the search tool and the conversation loop. The agent now
+> also has personal tools and actions: see [doc 20](20-identity-and-tools.md) and
+> [doc 21](21-leave-requests-and-approval.md).
+
 Docs 03–07 built the search pipeline. This doc is how the model actually
 uses it to answer a question.
 
@@ -34,14 +38,15 @@ code path uses the reinforced `RELIABILITY_SYSTEM_PROMPT`; the plain
 
 ## Memory
 
-The agent has a **checkpointer** (`InMemorySaver`). Calls that share a
+The agent has a **checkpointer** (`InMemorySaver` for the command-line demos,
+a database for the app). Calls that share a
 `thread_id` remember earlier turns; a new `thread_id` starts fresh. This is
 what lets a follow-up like *"and in more detail?"* work — without it, the
 agent would re-search from scratch with no idea what "it" refers to.
 
 - `main.py` / CLI — one default thread.
-- `app.py` / Streamlit — one thread per browser session, reset by the
-  "New conversation" button.
+- `app.py` / Streamlit — one thread per conversation, saved in a database and
+  tied to its owner. "New conversation" starts another.
 
 ## The builds of the agent
 

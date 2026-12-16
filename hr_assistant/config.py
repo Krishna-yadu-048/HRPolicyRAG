@@ -12,6 +12,23 @@ load_dotenv()
 ## GCP
 
 PROJECT_ID = os.getenv("PROJECT_ID")
+
+## MODE
+#   cloud — Cloud Storage, Qdrant Cloud, the Jina API (what Cloud Run uses)
+#   local — everything on this machine: policies read from data/, Qdrant on
+#           disk, the same Jina models run through FastEmbed. Only an LLM
+#           key is needed. See docs/18-local-mode.md.
+# Unset: cloud when PROJECT_ID is set, so an existing deployment keeps
+# working without changes; local otherwise.
+
+APP_MODE = (os.getenv("APP_MODE") or ("cloud" if PROJECT_ID else "local")).strip().lower()
+IS_LOCAL = APP_MODE == "local"
+LOCAL_DIR = os.getenv("LOCAL_DIR", ".local")
+
+# Demo mode lets anyone act as any of the made-up employees. On by default
+# only in local mode. Never turn it on with real employee records.
+DEMO_MODE = (os.getenv("DEMO_MODE") or str(IS_LOCAL)).strip().lower() == "true"
+
 LOCATION = os.getenv("LOCATION")  # Vertex AI region — used by hr_assistant/llm.py
 # REGION (Cloud Run deploy region) is a gcloud/commands.md concern only; no
 # Python here reads it, so it is deliberately not mirrored into config.
@@ -57,7 +74,13 @@ ALLOWED_EMPLOYEE_EMAILS = {
 # All four are env-overridable so a model swap needs no code change — set
 # the variable in .env (local) or the Cloud Run service config (deployed).
 
+# Which model answers first: "vertex" (Gemini, with Groq as the fallback) or
+# "groq" (Groq only). Any mode can use either: local mode with
+# LLM_PROVIDER=vertex keeps the documents local and asks Gemini.
+LLM_PROVIDER = (os.getenv("LLM_PROVIDER") or ("groq" if IS_LOCAL else "vertex")).strip().lower()
+
 LLM_MODEL_NAME = os.getenv("LLM_MODEL_NAME", "gemini-3.8-flash")
+GROQ_MODEL_NAME = os.getenv("GROQ_MODEL_NAME", "openai/gpt-oss-120b")  # used when LLM_PROVIDER=groq
 
 # Fallback model — served by Groq if the Vertex Gemini call errors (see
 # hr_assistant/llm.py's LiteLLM Router). llm.py prefixes this with "groq/".
@@ -75,6 +98,11 @@ EMBEDDING_MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME", "jina-embeddings-v2-bas
 # exist (jina-reranker-v3.5); switching one would shift the score
 # distribution, so RELEVANCE_THRESHOLD below would need recalibrating.
 RERANKER_MODEL_NAME = os.getenv("RERANKER_MODEL_NAME", "jina-reranker-v2-base-multilingual")
+
+# Local mode: the FastEmbed names of the same two models. They are downloaded
+# once, about 1.6 GB together.
+LOCAL_EMBEDDING_MODEL = os.getenv("LOCAL_EMBEDDING_MODEL", "jinaai/jina-embeddings-v2-base-en")
+LOCAL_RERANKER_MODEL = os.getenv("LOCAL_RERANKER_MODEL", "jinaai/jina-reranker-v2-base-multilingual")
 
 ## CHUNK / TEXT SPLITTING CONFIG
 
@@ -99,6 +127,8 @@ RERANK_CANDIDATE_K = 12  # wider shortlist retrieved before re-ranking
 HR_POLICY_CATEGORIES = {
     "Leave", "Work From Home", "Probation", "Notice Period", "Reimbursement",
     "Code of Conduct", "Holidays", "Maternity Paternity", "Travel Expense", "Exit Process",
+    # In data/restricted/. The audience filter decides who can reach these.
+    "Manager Handbook", "HR Operations",
 }
 
 # Post-rerank relevance score cutoff — below this, the tool reports "not
@@ -109,7 +139,8 @@ RELEVANCE_THRESHOLD = 0.35
 
 ## RELIABILITY — input/output safety guardrail (Model Armor)
 
-GUARDRAIL_PROVIDER = os.getenv("GUARDRAIL_PROVIDER", "model_armor")  # "model_armor" | "gemini_lite" | "none"
+# "model_armor" | "gemini_lite" (one call to the app's own model) | "none"
+GUARDRAIL_PROVIDER = os.getenv("GUARDRAIL_PROVIDER") or ("gemini_lite" if IS_LOCAL else "model_armor")
 MODEL_ARMOR_LOCATION = os.getenv("MODEL_ARMOR_LOCATION", "us")  # multi-region; verify supported regions at setup time
 MODEL_ARMOR_TEMPLATE_ID = os.getenv("MODEL_ARMOR_TEMPLATE_ID", "hr-assistant-guardrail")
 
@@ -127,6 +158,9 @@ GUARDRAIL_FAIL_OPEN_OUTPUT = os.getenv("GUARDRAIL_FAIL_OPEN_OUTPUT", "true").str
 # is still caught in aggregate. Assistant answers and tool output are never
 # included. See hr_assistant/thread_memory.py's input_text_for_screening.
 GUARDRAIL_HISTORY_TURNS = int(os.getenv("GUARDRAIL_HISTORY_TURNS", "6"))
+
+# The most model calls one question may use. A normal answer takes 2 to 4.
+MAX_MODEL_CALLS = int(os.getenv("MAX_MODEL_CALLS", "10"))
 
 ## RELIABILITY — semantic cache
 
@@ -162,17 +196,27 @@ JUDGE_MODEL_NAME = os.getenv("JUDGE_MODEL_NAME", "openai/gpt-oss-120b")
 # System-prompt text: hr_assistant/prompts.py (02).
 
 
+def active_model_name() -> str:
+    """The model that answers first, for reports and the cache key."""
+    return GROQ_MODEL_NAME if LLM_PROVIDER == "groq" else LLM_MODEL_NAME
+
+
 def check_api_keys() -> None:
-    """Stop early with a clear message if a required key/config is missing."""
-    missing = [
-        name for name, value in [
-            ("PROJECT_ID", PROJECT_ID),
-            ("JINA_API_KEY", JINA_API_KEY),
-            ("QDRANT_URL", QDRANT_URL),
-            ("QDRANT_API_KEY", QDRANT_API_KEY),
-            ("GCS_BUCKET_NAME", GCS_BUCKET_NAME),
-        ]
-        if not value
-    ]
+    """Stop early with a clear message if a setting this mode needs is missing."""
+    required = {}
+    if LLM_PROVIDER == "groq":
+        required["GROQ_API_KEY"] = GROQ_API_KEY
+    else:
+        required["PROJECT_ID"] = PROJECT_ID
+        required["LOCATION"] = LOCATION
+    if not IS_LOCAL:
+        required.update(
+            PROJECT_ID=PROJECT_ID,
+            JINA_API_KEY=JINA_API_KEY,
+            QDRANT_URL=QDRANT_URL,
+            QDRANT_API_KEY=QDRANT_API_KEY,
+            GCS_BUCKET_NAME=GCS_BUCKET_NAME,
+        )
+    missing = [name for name, value in required.items() if not value]
     if missing:
-        raise ValueError(f"Missing required .env values: {', '.join(missing)}")
+        raise ValueError(f"Missing .env values for {APP_MODE} mode: {', '.join(missing)}")

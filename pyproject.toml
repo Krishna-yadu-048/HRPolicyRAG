@@ -30,6 +30,8 @@ dependencies = [
     "python-pptx",
     # HR records, requests and saved conversations
     "sqlalchemy>=2",
+    "langgraph-checkpoint-sqlite",
+    "langgraph-checkpoint-postgres",
     "psycopg[binary,pool]>=3.2",
     # app
     "streamlit>=1.42",

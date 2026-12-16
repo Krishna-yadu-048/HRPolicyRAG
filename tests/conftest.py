@@ -35,10 +35,12 @@ def local_search(monkeypatch, tmp_path):
 @pytest.fixture
 def company(monkeypatch, tmp_path):
     """A fresh copy of the demo company in its own database file."""
-    from hr_assistant import config, hr_db
+    from hr_assistant import config, hr_db, storage
 
     monkeypatch.setattr(config, "LOCAL_DIR", str(tmp_path))
+    storage.reset()
     hr_db.reset_engine()
     hr_db.engine()
     yield hr_db
+    storage.reset()
     hr_db.reset_engine()

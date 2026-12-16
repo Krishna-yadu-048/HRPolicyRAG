@@ -27,3 +27,7 @@ results/
 *.md
 langgraph.json
 deploy.env.yaml
+tests/
+evals/
+.github/
+.local/

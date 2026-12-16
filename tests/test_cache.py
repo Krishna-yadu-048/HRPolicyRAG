@@ -4,7 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from hr_assistant import config, pipeline, prompts
-from hr_assistant.semantic_cache import SemanticCache
+from hr_assistant.semantic_cache import SemanticCache, is_general_question
 from tests.fakes import WordEmbeddings
 
 
@@ -14,12 +14,14 @@ class TopicAgent:
     def __init__(self):
         self.threads = {}
         self.calls = 0
+        self.tool = "search_hr_policy"
 
-    def invoke(self, payload, config):
+    def invoke(self, payload, config, context=None):
         self.calls += 1
         history = self.threads.setdefault(config["configurable"]["thread_id"], [])
         history.append(HumanMessage(content=payload["messages"][0]["content"]))
         topic = next(m.content for m in reversed(history) if m.type == "human" and "detail" not in m.content)
+        history.append(AIMessage(content="", tool_calls=[{"name": self.tool, "args": {}, "id": "1"}]))
         history.append(AIMessage(content=f"About: {topic}"))
         return {"messages": list(history)}
 
@@ -78,3 +80,25 @@ def test_expired_entries_are_ignored(setup):
     assert cache.lookup("How many leave days?") == "18"
     cache._entries[0]["stored_at"] -= cache.ttl_seconds + 1
     assert cache.lookup("How many leave days?") is None
+
+
+def test_an_answer_from_personal_data_is_never_shared(setup):
+    agent, cache, _ = setup
+    agent.tool = "get_leave_balance"
+    pipeline.ask(agent, cache, "How many leave days?", "alice")
+    pipeline.ask(agent, cache, "How many leave days?", "bob")
+    assert agent.calls == 2
+
+
+@pytest.mark.parametrize(("question", "general"), [
+    ("How many days of paid annual leave do employees get?", True),
+    ("What is the notice period during probation?", True),
+    ("How does maternity leave work?", True),
+    ("How many leave days do I have left?", False),
+    ("Can I take leave on 20 July?", False),
+    ("What is my balance?", False),
+    ("Submit casual leave for tomorrow", False),
+    ("Has my request been approved?", False),
+])
+def test_personal_questions_skip_the_cache(question, general):
+    assert is_general_question(question) is general

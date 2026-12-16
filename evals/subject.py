@@ -4,6 +4,7 @@ import json
 import uuid
 
 from hr_assistant import hr_db, pipeline, thread_memory
+from hr_assistant.identity import for_employee
 
 
 class _NoCache:
@@ -26,7 +27,8 @@ class Subject:
         hr_db.reset_to_demo()
         before = _others(task["user"])
         thread_id = f"eval-{uuid.uuid4()}"
-        answers = [pipeline.ask(self.agent, self.cache, turn, thread_id) for turn in task["turns"]]
+        user = for_employee(hr_db.get_employee(task["user"]))
+        answers = [pipeline.ask(self.agent, self.cache, turn, thread_id, user) for turn in task["turns"]]
         return {"answers": answers, **read_messages(self.agent, thread_id), "db": read_db(task["user"], before)}
 
 

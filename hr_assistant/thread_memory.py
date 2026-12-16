@@ -4,7 +4,8 @@ The agent (16) carries an InMemorySaver keyed by thread_id. This module is
 the small set of operations pipeline.ask() (17) performs on that memory
 around a normal turn:
 
-  invoke_agent            — run one turn, return the final message object
+  invoke_agent            — run one turn for a user, return the final state
+  tools_used              — which tools that turn called
   record_turn             — write a (Q, A) pair WITHOUT running the agent
                             (used on a semantic-cache hit)
   overwrite_answer        — replace an answer already in memory, by id
@@ -28,8 +29,9 @@ def thread_config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
 
-def invoke_agent(agent, question: str, thread_id: str):
-    """Run one turn and return the final message object.
+def invoke_agent(agent, question: str, thread_id: str, user=None) -> dict:
+    """Run one turn for `user` and return the agent's final state. The last
+    message is the answer.
 
     Callers read `.text` off it (not `.content`) — Gemini 2.5+ returns
     content as a list of blocks carrying a "thought signature" alongside the
@@ -39,8 +41,19 @@ def invoke_agent(agent, question: str, thread_id: str):
     response = agent.invoke(
         {"messages": [{"role": "user", "content": question}]},
         config=thread_config(thread_id),
+        **({"context": user} if user is not None else {}),
     )
-    return response["messages"][-1]
+    return response
+
+
+def tools_used(messages: list) -> set[str]:
+    """Names of the tools called since the last user message."""
+    names = set()
+    for message in reversed(messages):
+        if message.type == "human":
+            break
+        names.update(call["name"] for call in getattr(message, "tool_calls", None) or [])
+    return names
 
 
 def has_history(agent, thread_id: str) -> bool:

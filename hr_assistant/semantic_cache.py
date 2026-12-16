@@ -14,10 +14,13 @@ limit, and a cached answer shouldn't outlive a policy change + re-ingest.
 The oldest entry is evicted once the cache is full; entries older than the
 TTL are ignored on lookup (and drop off naturally as new ones arrive).
 
-Two rules keep one person's answer from reaching another wrongly:
+Three rules keep one person's answer from reaching another wrongly:
   - pipeline.ask() only uses the cache for the FIRST question of a
     conversation. A follow-up like "and in more detail?" means something
     different in every conversation, so it is never looked up or stored.
+  - Questions about the user's own situation skip the cache, and an answer is
+    stored only if it came from the policy search alone (see is_general_question
+    and pipeline.ask).
   - Every entry has a scope: policy version, model and prompt. Change any of
     them and the old answers stop matching.
 
@@ -28,6 +31,7 @@ it.
 """
 
 import logging
+import re
 import time
 from collections import deque
 from collections.abc import Callable
@@ -39,6 +43,22 @@ from hr_assistant import config, prompts
 from hr_assistant.embeddings import get_embeddings_model
 
 logger = logging.getLogger(__name__)
+
+
+# Words that make a question about this user, this moment or an action. Wrongly
+# skipping the cache only costs one model call, so the list is broad.
+_PERSONAL = re.compile(
+    r"\d|\b(left|remaining|remain|balance|still|today|tomorrow|yesterday|next|this (week|month)|"
+    r"can i|could i|may i|am i|have i|do i have|if i|i want|i need|i'd|i'm|i am|i have|"
+    r"my (leave|request|requests|manager|last|notice|balance|days|probation|july|june|own)|"
+    r"book|apply|submit|cancel|approve|approved|request|requests|resign|resigned)\b",
+    re.IGNORECASE,
+)
+
+
+def is_general_question(question: str) -> bool:
+    """True if every user should get the same answer."""
+    return _PERSONAL.search(question.replace("\u2019", "'")) is None
 
 
 class SemanticCache:

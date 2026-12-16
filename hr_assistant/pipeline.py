@@ -18,8 +18,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 from hr_assistant import config, thread_memory
 from hr_assistant.agent import create_hr_agent, create_reliability_agent
 from hr_assistant.guardrails import check_input, check_output
+from hr_assistant.hr_tools import READ_TOOLS
+from hr_assistant.identity import GUEST, UserContext
 from hr_assistant.llm import get_llm
-from hr_assistant.semantic_cache import SemanticCache
+from hr_assistant.semantic_cache import SemanticCache, is_general_question
 from hr_assistant.tools import create_guarded_search_tool, create_search_tool
 from hr_assistant.vector_store import collection_exists, corpus_version, load_vector_store
 
@@ -66,7 +68,7 @@ def _build_guarded_assistant(collection_name: str, ingest_fn, checkpointer=None)
 
     vector_store = load_vector_store(collection_name)
     agent = create_reliability_agent(
-        get_llm(), [create_guarded_search_tool(vector_store)], checkpointer=_resolve_checkpointer(checkpointer)
+        get_llm(), [create_guarded_search_tool(vector_store), *READ_TOOLS], checkpointer=_resolve_checkpointer(checkpointer)
     )
     return agent, SemanticCache(corpus_version=lambda: corpus_version(collection_name))
 
@@ -108,16 +110,18 @@ def build_plain_assistant(checkpointer=None):
 def ask_plain(agent, question: str, thread_id: str = "default-session") -> str:
     """Raw agent call — no safety guardrail, no cache. Used by evaluate.py
     (answer-quality measurement only) and the red-team plain baseline."""
-    return thread_memory.invoke_agent(agent, question, thread_id).text
+    return thread_memory.invoke_agent(agent, question, thread_id)["messages"][-1].text
 
 
-def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
-    """Full secure flow: input safety guardrail (current turn + recent user
+def ask(agent, cache, question: str, thread_id: str = "default-session", user: UserContext = GUEST) -> str:
+    """Full secure flow for one signed-in user: input safety guardrail (current turn + recent user
     history) -> semantic cache -> agent -> output safety guardrail -> cache
     store. Each layer logs a pass/block line.
 
-    The cache is shared by every user, so only the first question of a
-    conversation may use it: later ones can depend on what was said before.
+    The cache is shared by every user, so it is used only for the first
+    question of a conversation (later ones can depend on what was said before),
+    only for general questions, and only for answers that came from the policy
+    search alone.
 
     Same thread_id across calls means the agent remembers prior turns via
     the checkpointer — pass a different thread_id to start a fresh
@@ -132,13 +136,14 @@ def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
         # blocked prompt out of the model's context entirely.
         return INPUT_BLOCKED_MESSAGE
 
-    stands_alone = not thread_memory.has_history(agent, thread_id)
-    cached_answer = cache.lookup(question) if stands_alone else None
+    shareable = is_general_question(question) and not thread_memory.has_history(agent, thread_id)
+    cached_answer = cache.lookup(question) if shareable else None
     if cached_answer is not None:
         thread_memory.record_turn(agent, thread_id, question, cached_answer)
         return cached_answer
 
-    message = thread_memory.invoke_agent(agent, question, thread_id)
+    messages = thread_memory.invoke_agent(agent, question, thread_id, user)["messages"]
+    message = messages[-1]
     answer = message.text
 
     output_ok, output_reason = check_output(answer)
@@ -147,7 +152,7 @@ def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
         thread_memory.overwrite_answer(agent, thread_id, message, OUTPUT_BLOCKED_MESSAGE)
         return OUTPUT_BLOCKED_MESSAGE
 
-    if stands_alone:
+    if shareable and thread_memory.tools_used(messages) == {"search_hr_policy"}:
         cache.store(question, answer)
     return answer
 

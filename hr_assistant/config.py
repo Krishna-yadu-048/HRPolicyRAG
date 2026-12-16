@@ -153,6 +153,9 @@ GUARDRAIL_FAIL_OPEN_OUTPUT = os.getenv("GUARDRAIL_FAIL_OPEN_OUTPUT", "true").str
 # included. See hr_assistant/thread_memory.py's input_text_for_screening.
 GUARDRAIL_HISTORY_TURNS = int(os.getenv("GUARDRAIL_HISTORY_TURNS", "6"))
 
+# The most model calls one question may use. A normal answer takes 2 to 4.
+MAX_MODEL_CALLS = int(os.getenv("MAX_MODEL_CALLS", "10"))
+
 ## RELIABILITY — semantic cache
 
 SEMANTIC_CACHE_THRESHOLD = 0.93  # cosine similarity above this = cache hit

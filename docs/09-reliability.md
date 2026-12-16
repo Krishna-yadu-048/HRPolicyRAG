@@ -60,14 +60,23 @@ flowchart LR
 am I entitled to per year?"* are different words, same question — the
 second one is a cache hit.
 
+**First questions only.** The cache is shared by every user, and a follow-up
+like *"and in more detail?"* means something different in each conversation.
+An earlier version cached those too, so one user could get an answer about
+another user's topic. Now `pipeline.ask()` uses the cache only for the first
+question of a conversation. `tests/test_cache.py` replays the original bug.
+
+**Scoped.** Each entry is tied to the policy version, the model and the
+prompt. After a policy changes and is re-ingested, old answers stop matching
+straight away.
+
 **Threshold matters:** too low (below ~0.9) and it returns cached answers
 for questions that are only loosely similar.
 
 **Bounded on purpose:** the cache is capped
 (`SEMANTIC_CACHE_MAX_ENTRIES`, oldest evicted) and each entry expires
 (`SEMANTIC_CACHE_TTL_SECONDS`, default 1 hour) — so a long-running process
-doesn't grow without limit and a cached answer can't outlive a policy
-change + re-ingest. It's in-memory, so it's per-process and clears on
+doesn't grow without limit. It's in-memory, so it's per-process and clears on
 restart.
 
 ## What runs, in order

@@ -1,0 +1,66 @@
+[project]
+name = "hr-policy-agent"
+version = "2.0.0"
+description = "HR agent: cited policy answers, leave rules in code, and leave requests with manager approval"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "python-dotenv",
+    # agent
+    "langchain>=1.4,<2",
+    "langchain-core>=1.0,<2",
+    "langchain-community",
+    "langchain-text-splitters",
+    "langgraph>=1.0,<2",
+    # models: Gemini or Groq through LiteLLM; langchain-openai is the eval judge
+    "langchain-google-genai",
+    "langchain-openai",
+    "litellm",
+    "langchain-litellm",
+    "google-auth",
+    # retrieval
+    "langchain-qdrant",
+    "qdrant-client",
+    "fastembed",
+    "requests",
+    # documents
+    "google-cloud-storage",
+    "pypdf",
+    "python-docx",
+    "python-pptx",
+    # app
+    "streamlit>=1.42",
+    "Authlib",
+    # safety, cache
+    "google-cloud-modelarmor",
+    "numpy",
+    "pydantic>=2",
+    # tracing and evaluation
+    "langsmith",
+    "openevals",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "langgraph-cli[inmem]",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 110
+extend-exclude = ["data"]
+
+[tool.ruff.lint]
+# Real mistakes only (undefined names, unused imports, broken syntax).
+select = ["E4", "E7", "E9", "F"]
+per-file-ignores = { "app.py" = ["E402"] }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["."]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]

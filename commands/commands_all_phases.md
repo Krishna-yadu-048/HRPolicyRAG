@@ -137,7 +137,7 @@ gcloud model-armor templates describe $MODEL_ARMOR_TEMPLATE_ID --location=$MODEL
 # Isolated virtual environment
 uv venv hrrenv
 source hrrenv/Scripts/activate        # Git Bash / macOS / Linux
-uv pip install -r requirements.txt
+uv sync
 ```
 
 ## Phase 7 — Configure `.env`

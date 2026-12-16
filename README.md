@@ -10,7 +10,7 @@ call routed through a LiteLLM fallback (Gemini → Groq).
 
 ```bash
 cp .env.example .env          # then fill in the values (see below)
-pip install -r requirements.txt
+uv sync                       # installs the locked versions
 gcloud auth application-default login
 
 python ingest.py              # local data/ -> GCS -> Qdrant (run once)

@@ -66,6 +66,8 @@ def main() -> int:
         for score, first, second in result["wrong_hits"]:
             print(f"  {score:.3f}  {first}  /  {second}")
         print(f"Correct hits: {result['correct_hits']} of {result['same_pairs']} same-meaning pairs")
+        print(f"By similarity alone: {len(result['wrong_hits_by_similarity_alone'])} wrong, "
+              f"{result['correct_hits_by_similarity_alone']} correct")
         print(f"Threshold {result['threshold']}; the most alike different pair scores {result['most_alike_different_pair']}")
     else:
         print(f"Wrote {report.write().relative_to(runner.HERE.parent)}")

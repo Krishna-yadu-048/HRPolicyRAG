@@ -30,3 +30,15 @@ def local_search(monkeypatch, tmp_path):
     yield
     vector_store._qdrant_client().close()
     vector_store._qdrant_client.cache_clear()
+
+
+@pytest.fixture
+def company(monkeypatch, tmp_path):
+    """A fresh copy of the demo company in its own database file."""
+    from hr_assistant import config, hr_db
+
+    monkeypatch.setattr(config, "LOCAL_DIR", str(tmp_path))
+    hr_db.reset_engine()
+    hr_db.engine()
+    yield hr_db
+    hr_db.reset_engine()

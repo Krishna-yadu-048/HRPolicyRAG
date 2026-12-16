@@ -15,6 +15,7 @@ Two entry points:
                             embedding. pipeline / evaluation use this.
 """
 
+import atexit
 import hashlib
 import os
 import time
@@ -55,10 +56,14 @@ def _qdrant_client() -> QdrantClient:
     """One client for the process. Local mode needs that: the on-disk store
     is locked by whichever client opened it."""
     if config.IS_LOCAL:
-        return QdrantClient(
+        client = QdrantClient(
             path=os.path.join(config.LOCAL_DIR, "qdrant"),
             force_disable_check_same_thread=True,  # Streamlit answers on several threads
         )
+        # Release the file lock while Python still works. Left to the very end,
+        # Windows prints a harmless but alarming traceback.
+        atexit.register(client.close)
+        return client
     return QdrantClient(url=config.QDRANT_URL, api_key=config.QDRANT_API_KEY)
 
 

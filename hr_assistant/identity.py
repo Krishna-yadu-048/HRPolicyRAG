@@ -11,6 +11,9 @@ from dataclasses import dataclass
 from hr_assistant import hr_db
 
 
+_AUDIENCES = {"manager": ("all", "manager"), "hr": ("all", "manager", "hr")}
+
+
 @dataclass(frozen=True)
 class UserContext:
     employee_id: str | None = None
@@ -19,6 +22,12 @@ class UserContext:
     @property
     def signed_in(self) -> bool:
         return self.employee_id is not None
+
+    @property
+    def audiences(self) -> tuple[str, ...]:
+        """The document audiences this person may read. Anything unexpected
+        gets the public policies only."""
+        return _AUDIENCES.get(self.role, ("all",))
 
 
 # Someone who passed the login but has no employee record: policy questions only.

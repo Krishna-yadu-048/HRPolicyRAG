@@ -21,8 +21,8 @@ Three rules keep one person's answer from reaching another wrongly:
   - Questions about the user's own situation skip the cache, and an answer is
     stored only if it came from the policy search alone (see is_general_question
     and pipeline.ask).
-  - Every entry has a scope: policy version, model and prompt. Change any of
-    them and the old answers stop matching.
+  - Every entry has a scope: the reader's role, policy version, model and
+    prompt. Change any of them and the old answers stop matching.
 
 Wired into hr_assistant/pipeline.py as a wrapper around the agent, not
 baked into it — so it's easy to toggle and inspect. In-memory means it's
@@ -86,21 +86,22 @@ class SemanticCache:
         self._last_embedded = (question, vec)
         return vec
 
-    def _scope(self) -> tuple[str, ...]:
+    def _scope(self, audiences: tuple[str, ...]) -> tuple[str, ...]:
         """What an answer depends on besides the question."""
-        return (self._corpus_version(), config.active_model_name(), prompts.VERSION)
+        return (*audiences, self._corpus_version(), config.active_model_name(), prompts.VERSION)
 
-    def _usable_entries(self) -> list[dict]:
+    def _usable_entries(self, audiences: tuple[str, ...]) -> list[dict]:
         """Entries from the current scope that are not past their TTL
         (ttl_seconds <= 0 disables expiry)."""
-        scope = self._scope()
+        scope = self._scope(audiences)
         cutoff = time.monotonic() - self.ttl_seconds if self.ttl_seconds > 0 else float("-inf")
         return [e for e in self._entries if e["scope"] == scope and e["stored_at"] >= cutoff]
 
     @traceable(name="semantic_cache_lookup")
-    def lookup(self, question: str) -> str | None:
-        """Return the cached answer for a near-duplicate question, or None."""
-        entries = self._usable_entries()
+    def lookup(self, question: str, audiences: tuple[str, ...] = ("all",)) -> str | None:
+        """Return the cached answer for a near-duplicate question from someone
+        allowed to read the same documents, or None."""
+        entries = self._usable_entries(audiences)
         if not entries:
             logger.info("CACHE MISS (nothing usable stored)")
             return None
@@ -124,14 +125,14 @@ class SemanticCache:
         logger.info("CACHE MISS (best similarity=%.3f)", best_score)
         return None
 
-    def store(self, question: str, answer: str) -> None:
+    def store(self, question: str, answer: str, audiences: tuple[str, ...] = ("all",)) -> None:
         # Reuses lookup()'s embedding when the question matches — see _embed().
         self._entries.append(
             {
                 "embedding": self._embed(question),
                 "question": question,
                 "answer": answer,
-                "scope": self._scope(),
+                "scope": self._scope(audiences),
                 "stored_at": time.monotonic(),
             }
         )

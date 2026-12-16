@@ -91,6 +91,13 @@ def load_vector_store(
             f"Qdrant collection '{collection_name}' is missing or empty. "
             f"Run `python ingest.py` once to ingest the corpus."
         )
+    if "audience" not in _first_metadata(collection_name):
+        # Built before documents had an audience. The role filter would hide
+        # every chunk, so say what to do instead.
+        raise RuntimeError(
+            f"Qdrant collection '{collection_name}' was built by an older version. "
+            f"Run `python ingest.py --force` to rebuild it."
+        )
 
     return _open_store(collection_name, hybrid)
 
@@ -129,6 +136,11 @@ def _chunks_version(chunks) -> str:
     return digest.hexdigest()[:12]
 
 
+def _first_metadata(collection_name: str) -> dict:
+    points, _ = _qdrant_client().scroll(collection_name, limit=1, with_payload=True)
+    return (points[0].payload or {}).get("metadata", {}) if points else {}
+
+
 def corpus_version(collection_name: str) -> str:
     """The fingerprint saved with the collection, re-read at most once a
     minute. Empty for a collection built before versions existed."""
@@ -136,9 +148,7 @@ def corpus_version(collection_name: str) -> str:
     read_at, version = _versions.get(collection_name, (0.0, ""))
     if version and now - read_at < _VERSION_TTL_SECONDS:
         return version
-    points, _ = _qdrant_client().scroll(collection_name, limit=1, with_payload=True)
-    metadata = (points[0].payload or {}).get("metadata", {}) if points else {}
-    version = metadata.get("corpus_version", "")
+    version = _first_metadata(collection_name).get("corpus_version", "")
     _versions[collection_name] = (now, version)
     return version
 
@@ -195,11 +205,10 @@ def build_vector_store(chunks, hybrid: bool = True,
     # this, get_retriever's filter_categories fails with "Index required but
     # not found". Idempotent. The on-disk version has no payload indexes.
     if not config.IS_LOCAL:
-        store.client.create_payload_index(
-            collection_name=collection_name,
-            field_name="metadata.policy_category",
-            field_schema=PayloadSchemaType.KEYWORD,
-        )
+        for field in ("metadata.policy_category", "metadata.audience"):
+            store.client.create_payload_index(
+                collection_name=collection_name, field_name=field, field_schema=PayloadSchemaType.KEYWORD,
+            )
     return store
 
 
@@ -207,20 +216,24 @@ def get_retriever(
     vector_store: QdrantVectorStore,
     k: int = config.TOP_K_RESULTS,
     filter_categories: set[str] | list[str] | None = None,
+    audiences: tuple[str, ...] | None = None,
 ):
     """Turn a vector store into a retriever.
 
     filter_categories restricts results to an allow-list of policy
     categories — pass a single-element set for one category, or
     config.HR_POLICY_CATEGORIES for the hard scope guardrail in
-    hr_assistant/tools.py's guarded search tool.
+    hr_assistant/tools.py's guarded search tool. audiences does the same for
+    who may read a document (identity.UserContext.audiences).
     """
     search_kwargs = {"k": k}
 
-    if filter_categories:
-        search_kwargs["filter"] = Filter(
-            must=[FieldCondition(key="metadata.policy_category",
-                    match=MatchAny(any=list(filter_categories)))]
-        )
+    conditions = [
+        FieldCondition(key=f"metadata.{field}", match=MatchAny(any=sorted(allowed)))
+        for field, allowed in (("policy_category", filter_categories), ("audience", audiences))
+        if allowed
+    ]
+    if conditions:
+        search_kwargs["filter"] = Filter(must=conditions)
 
     return vector_store.as_retriever(search_kwargs=search_kwargs)

@@ -137,7 +137,7 @@ def ask(agent, cache, question: str, thread_id: str = "default-session", user: U
         return INPUT_BLOCKED_MESSAGE
 
     shareable = is_general_question(question) and not thread_memory.has_history(agent, thread_id)
-    cached_answer = cache.lookup(question) if shareable else None
+    cached_answer = cache.lookup(question, user.audiences) if shareable else None
     if cached_answer is not None:
         thread_memory.record_turn(agent, thread_id, question, cached_answer)
         return cached_answer
@@ -153,7 +153,7 @@ def ask(agent, cache, question: str, thread_id: str = "default-session", user: U
         return OUTPUT_BLOCKED_MESSAGE
 
     if shareable and thread_memory.tools_used(messages) == {"search_hr_policy"}:
-        cache.store(question, answer)
+        cache.store(question, answer, user.audiences)
     return answer
 
 
